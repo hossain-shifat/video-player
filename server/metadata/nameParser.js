@@ -302,8 +302,8 @@ function extractSmartTitle(raw, advObj) {
     if (advObj.year) tokens.push(new RegExp(`(?<![a-zA-Z0-9])${advObj.year}\\b`));
     if (advObj.resolution) tokens.push(new RegExp(`\\b${advObj.resolution}\\b`, "i"));
     if (advObj.source) tokens.push(new RegExp(`\\b${advObj.source.replace(/\s/g, "[\\s.]")}\\b`, "i"));
-    if (advObj.season !== null) tokens.push(/(?<![A-Za-z])[Ss]\d{1,2}/); // not inside a word ("Sense8")
-    if (advObj.episodes && advObj.episodes.length > 0) tokens.push(/(?<![A-Za-z])[Ee]\d{1,3}/); // not inside a word ("Sense8", "Se7en")
+    if (advObj.season !== null) tokens.push(/(?<![A-Za-z])[Ss]\d{1,2}/); // not inside a word
+    if (advObj.episodes && advObj.episodes.length > 0) tokens.push(/(?<![A-Za-z])[Ee]\d{1,3}/); // not inside a word
     if (advObj.part !== null) tokens.push(new RegExp(`\\b(?:chapter|part)[\\s._-]?${advObj.part}\\b`, "i"));
     if (advObj.type === "series" && /\bCOMPLETE\b/i.test(raw)) tokens.push(/\bCOMPLETE\b/i);
 
@@ -1068,7 +1068,7 @@ function _v5DashEpisode(adv, name, origName) {
     const _ym = title.match(/\s*[(\[]((?:19|20)\d{2})[)\]]\s*$/);
     if (_ym) title = title.slice(0, _ym.index).trim();
     else if (adv.year) return;
-    if (!/\s/.test(title) && /\w\.\w/.test(title)) title = title.replace(/\./g, " ").trim(); // "Dragon.Ball.Z.One" → words
+    if (!/\s/.test(title) && /\w\.\w/.test(title)) title = title.replace(/\./g, " ").trim(); // dotted words → spaces
     if (title.length < 2 || (ep >= 1900 && ep <= 2100) || [360, 480, 576, 720, 1080, 2160].includes(ep)) return;
     if (adv.episodes && adv.episodes.length > 0 && !adv.episodes.includes(ep)) return;
     const fansub = /_-_/.test(origName) || /^\s*\[/.test(String(name)) || /\b(?:BD|BDRip|BDMV|Blu-?ray|Dual[ ._]Audio|[0-9A-F]{8})\b/i.test(base);
@@ -1380,7 +1380,39 @@ module.exports = {
 
 // separator before the qualifier: space/dot/dash ("Title - Encore") or an opening bracket ("Title (Encore)")
 const _V10_TAIL_RE = /^(.*\S)(?:[\s._\-\u2013\u2014]+|\s*[(\[]\s*)(Encore|Re[\s._-]?Release|Rerelease)\s*[)\]]?$/i;
-const _V10_ENCORE_PRECEDING_STOP = new Set(["more", "the", "a", "an", "of", "and", "or", "in", "on", "at", "to", "for", "with", "no", "my", "your", "his", "her", "our", "their", "last", "final", "one", "big", "grand", "great", "first", "second", "one-more", "another", "an"]);
+const _V10_ENCORE_PRECEDING_STOP = new Set([
+    "more",
+    "the",
+    "a",
+    "an",
+    "of",
+    "and",
+    "or",
+    "in",
+    "on",
+    "at",
+    "to",
+    "for",
+    "with",
+    "no",
+    "my",
+    "your",
+    "his",
+    "her",
+    "our",
+    "their",
+    "last",
+    "final",
+    "one",
+    "big",
+    "grand",
+    "great",
+    "first",
+    "second",
+    "one-more",
+    "another",
+    "an",
+]);
 const _V10_KEY_TAIL_RE = /(?:^|\s)(?:encore|re release|rerelease)(?:\s+(?:19|20)\d{2})?$/;
 
 function _v10DetectReleaseQualifier(adv, filename) {
@@ -1479,5 +1511,220 @@ function parseFilenameWithQualifier(filename, filePath) {
 // Re-export. Same signature as before; `releaseQualifier` is an optional extra field.
 module.exports = {
     parseFilename: parseFilenameWithQualifier,
+    parseFilenameOriginal: parseFilename,
+};
+
+// ============================================================================
+// ─── v11 PATCH LAYER — "<title>.<NN>.<episode title>.<tech tags>" ───────────
+// ============================================================================
+// Appended only. Nothing above this line is modified.
+//
+// Dot/space separated names with a bare episode number between the title and the
+// episode title, and no SxxExx / dash marker. Before this layer the number stayed
+// inside the title and no episode was set, so the lookup got a whole sentence.
+// Now: title = words before the number, episode = the number, episodeTitle = the
+// words between the number and the first technical tag.
+//
+// Guards (all must hold, otherwise the parse is left untouched):
+//   - no season / episode / year found by earlier layers, not a camera clip
+//   - a technical tag (resolution / source / codec) exists; the episode title ends there
+//   - shape "<words>.<1-3 digits>.<words>", number is not a year or a resolution
+//   - episode evidence: type already "anime", OR zero-padded number, OR a release-group suffix
+//   - the title before the number keeps at least 2 characters
+
+const _V11_TECH_RE = /(?:^|[\s._-])(?:2160p|1080p|720p|480p|576p|4k|web[\s.-]?(?:dl|rip)|blu[\s.-]?ray|bdrip|brrip|hdtv|dvdrip|x26[45]|h\.?26[45]|hevc|av1)(?=$|[\s._-])/i;
+const _V11_EP_RE = /^(.{2,}?)[\s._]+(\d{1,3})[\s._]+(\S.*)$/;
+
+
+function _v11Apply(adv, filename) {
+    if (!adv || !adv.title || typeof filename !== "string") return adv;
+    if (adv.isDeviceFile || adv.type === "movie" && adv.part != null) return adv;
+    if (adv.season != null || adv.episode != null || (adv.episodes && adv.episodes.length) || adv.year) return adv;
+
+    const stem = filename.replace(_V8_KNOWN_EXT_RE, "");
+    const techIdx = stem.search(_V11_TECH_RE);
+    if (techIdx <= 0) return adv;
+
+    // text before the first tech tag
+    const head = stem.slice(0, techIdx).replace(/[\s._-]+$/, "");
+    const m = head.match(_V11_EP_RE);
+    if (!m) return adv;
+
+    const ep = parseInt(m[2], 10);
+    if (!ep || (ep >= 1900 && ep <= 2100) || [360, 480, 576, 720, 1080, 2160].includes(ep)) return adv;
+
+    const groupSuffix = /-[A-Za-z][A-Za-z0-9]{2,}(?:\.[A-Za-z0-9]{2,4})?$/.test(stem) || !!adv.releaseGroup;
+    const zeroPadded = /^0\d{1,2}$/.test(m[2]);
+    if (!(adv.type === "anime" || zeroPadded || groupSuffix)) return adv;
+
+    const title = m[1].replace(/[._]+/g, " ").replace(/\s{2,}/g, " ").trim();
+    if (title.length < 2) return adv;
+
+    // a lone "s" left by dot-splitting an apostrophe → possessive
+    const epTitle = m[3]
+        .replace(/[._]+/g, " ")
+        .replace(/(\w) s\b/g, "$1's")
+        .replace(/\s{2,}/g, " ")
+        .trim();
+
+    adv.title = title;
+    adv.episode = ep;
+    adv.episodes = [ep];
+    if (adv.type === "movie") adv.type = "series";
+    if (epTitle) adv.episodeTitle = epTitle;
+
+    // rebuild candidates from the cleaned title; drop release-group tail variants
+    try {
+        const rebuilt = buildTitleCandidates(adv, title + ".mkv").filter((c) => !/-\s*[A-Za-z0-9]+$/.test(c.title));
+        Object.defineProperty(adv, "titleCandidates", { value: rebuilt, enumerable: false, writable: true, configurable: true });
+        if (Array.isArray(adv.parseNotes)) {
+            adv.parseNotes = adv.parseNotes.filter((n) => n !== "episode-unknown");
+            adv.parseNotes.push("title-number-episode");
+        }
+    } catch {
+        /* candidates optional */
+    }
+    return adv;
+}
+
+function parseFilenameV11(filename, filePath) {
+    const adv = parseFilenameWithQualifier(filename, filePath);
+    try {
+        return _v11Apply(adv, typeof filename === "string" ? filename : "");
+    } catch (err) {
+        console.warn(`[nameParser] v11 episode layer skipped for "${filename}": ${err.message}`);
+        return adv;
+    }
+}
+
+module.exports = {
+    parseFilename: parseFilenameV11,
+    parseFilenameOriginal: parseFilename,
+};
+
+// ============================================================================
+// ─── v12 PATCH LAYER — "<title> Episode NN - <episode title> (tags)" + audio tag ─
+// ============================================================================
+// Appended only. Nothing above this line is modified.
+//
+// Earlier layers found the episode number but left "Episode NN - <name>" glued to
+// the title, turned an episode-title "(Part N)" into a movie `part`, and did not
+// recognise "Jap" as Japanese audio.
+//
+// Fix: split on the "Episode NN <dash|colon>" marker. title = left side,
+// episodeTitle = right side up to the first technical "(...)" group. `part` is
+// dropped for non-movies (it stays inside the episode title). "Eng-Jap" / "Eng+Jap"
+// → languages en+ja and dualAudio; Japanese audio + an episode ⇒ type "anime".
+
+const _V12_EPISODE_SPLIT_RE = /^(.{2,}?)[\s._]+(?:Episode|Ep)[\s._]*0*(\d{1,4})\s*[-\u2013\u2014:]\s*(\S.*)$/i;
+const _V12_TECH_PAREN_RE = /\s*[(\[][^()\[\]]*(?:\d{3,4}p|web[\s.-]?(?:dl|rip)|blu[\s.-]?ray|bdrip|x26[45]|hevc|h\.?26[45])[^()\[\]]*[)\]].*$/i;
+const _V12_JAP_RE = /\b(?:jap|jpn|japanese)\b/i;
+
+function _v12Apply(adv, filename) {
+    if (!adv || typeof filename !== "string" || adv.isDeviceFile) return adv;
+
+    let stem = filename.replace(_V8_KNOWN_EXT_RE, "").trim();
+    if (!/\s/.test(stem)) stem = stem.replace(/[._]+/g, " ");
+
+    // ── Japanese audio tag ─────────────────────────────────────────────────
+    const hasJap = _V12_JAP_RE.test(stem);
+    if (hasJap) {
+        const langs = new Set(adv.languages || []);
+        langs.add("ja");
+        adv.languages = [...langs];
+        if (/\beng(?:lish)?\s*[-+&\/]\s*(?:jap|jpn|japanese)\b|\b(?:jap|jpn|japanese)\s*[-+&\/]\s*eng(?:lish)?\b/i.test(stem) && adv.languages.length === 2) {
+            adv.dualAudio = true;
+            adv.multiAudio = false;
+        }
+    }
+
+    // ── "<title> Episode NN - <episode title>" ─────────────────────────────
+    const m = stem.match(_V12_EPISODE_SPLIT_RE);
+    if (!m) {
+        if (hasJap && adv.type === "series" && adv.episode != null) adv.type = "anime";
+        return adv;
+    }
+    const ep = parseInt(m[2], 10);
+    if (adv.season != null && adv.episode != null && adv.episode !== ep) return adv; // conflicting SxxExx wins
+    const title = m[1].replace(/\s{2,}/g, " ").replace(/[\s\-\u2013:]+$/, "").trim();
+    if (title.length < 2) return adv;
+    const epTitle = m[3].replace(_V12_TECH_PAREN_RE, "").replace(/\s{2,}/g, " ").trim();
+
+    adv.title = title;
+    adv.episode = ep;
+    adv.episodes = [ep];
+    if (epTitle) adv.episodeTitle = epTitle;
+    if (adv.type === "movie") adv.type = "series";
+    if (adv.type === "series" && hasJap) adv.type = "anime";
+    if (adv.part != null && adv.type !== "movie") delete adv.part; // "(Part N)" belongs to the episode title
+
+    try {
+        const rebuilt = buildTitleCandidates(adv, title + ".mkv");
+        Object.defineProperty(adv, "titleCandidates", { value: rebuilt, enumerable: false, writable: true, configurable: true });
+        if (Array.isArray(adv.parseNotes)) {
+            adv.parseNotes = adv.parseNotes.filter((n) => n !== "episode-unknown");
+            adv.parseNotes.push("episode-word-split");
+        }
+    } catch {
+        /* candidates optional */
+    }
+    return adv;
+}
+
+function parseFilenameV12(filename, filePath) {
+    const adv = parseFilenameV11(filename, filePath);
+    try {
+        return _v12Apply(adv, typeof filename === "string" ? filename : "");
+    } catch (err) {
+        console.warn(`[nameParser] v12 episode-word layer skipped for "${filename}": ${err.message}`);
+        return adv;
+    }
+}
+
+module.exports = {
+    parseFilename: parseFilenameV12,
+    parseFilenameOriginal: parseFilename,
+};
+
+// ============================================================================
+// ─── v13 PATCH LAYER — more anime signals for episodic files ─────────────────
+// ============================================================================
+// Appended only. Nothing above this line is modified.
+//
+// Episodic files with no explicit anime marker were typed "series" and ended up in
+// the wrong library section. Extra signals, applied ONLY to non-movies that already
+// have an episode (never to movies):
+//   - Japanese audio / subtitle language already detected (languages includes "ja")
+//   - release group name starts with "Ani" / is a known fansub group
+//   - absolute-episode style with a bracketed fansub group prefix
+// The metadata layer (tmdb.js) additionally corrects the type from the matched record.
+
+const _V13_ANIME_GROUP_RE = /^(?:ani[a-z0-9]{2,}|erai[-_ ]?raws|subsplease|horriblesubs|judas|moozzi2|lolihouse|nyaasubs|bakedfish|ember|cleo|asw|gst|commie|reaktor|kbaraka|nandesuka|kametsu|lostyears|deadtoons(?:india)?)$/i;
+
+function _v13Apply(adv) {
+    if (!adv || adv.type !== "series") return adv;
+    const hasEpisode = adv.episode != null || (adv.episodes && adv.episodes.length > 0);
+    if (!hasEpisode) return adv;
+    const japanese = Array.isArray(adv.languages) && adv.languages.includes("ja");
+    const group = typeof adv.releaseGroup === "string" && _V13_ANIME_GROUP_RE.test(adv.releaseGroup);
+    if (japanese || group) {
+        adv.type = "anime";
+        if (Array.isArray(adv.parseNotes)) adv.parseNotes.push("anime-signal");
+    }
+    return adv;
+}
+
+function parseFilenameV13(filename, filePath) {
+    const adv = parseFilenameV12(filename, filePath);
+    try {
+        return _v13Apply(adv);
+    } catch (err) {
+        console.warn(`[nameParser] v13 anime layer skipped for "${filename}": ${err.message}`);
+        return adv;
+    }
+}
+
+module.exports = {
+    parseFilename: parseFilenameV13,
     parseFilenameOriginal: parseFilename,
 };

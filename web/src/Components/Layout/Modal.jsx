@@ -14,7 +14,48 @@
 
 import { useState, useRef, useEffect, useMemo, useCallback, useId } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Bell, BellOff, X, BellRing, ArrowRight, UserPlus, UserCheck, ShieldAlert, Film, Upload, HardDrive, Megaphone, Info, Play, Monitor, User, Mail, CalendarDays, ShieldCheck, ListChecks, Folder, Check, RefreshCw, TriangleAlert, Trash2, Clock, SlidersHorizontal, Lock, LockOpen, Database, FolderOpen, FolderPlus, LogOut, Search, Bookmark, Heart, Palette, RotateCcw, KeyRound, SquarePen } from "lucide-react";
+import {
+    Bell,
+    BellOff,
+    X,
+    BellRing,
+    ArrowRight,
+    UserPlus,
+    UserCheck,
+    ShieldAlert,
+    Film,
+    Upload,
+    HardDrive,
+    Megaphone,
+    Info,
+    Play,
+    Monitor,
+    User,
+    Mail,
+    CalendarDays,
+    ShieldCheck,
+    ListChecks,
+    Folder,
+    Check,
+    RefreshCw,
+    TriangleAlert,
+    Trash2,
+    Clock,
+    SlidersHorizontal,
+    Lock,
+    LockOpen,
+    Database,
+    FolderOpen,
+    FolderPlus,
+    LogOut,
+    Search,
+    Bookmark,
+    Heart,
+    Palette,
+    RotateCcw,
+    KeyRound,
+    SquarePen,
+} from "lucide-react";
 import { Input, Field, Seg, GhostButton, FOCUS, checkPin, setPin, isValidPin } from "../../Pages/Settings/Components/shared";
 import { createPortal } from "react-dom";
 import { useAuth } from "../../Auth/AuthContext";
@@ -279,7 +320,6 @@ function lockBodyScroll() {
 }
 const SheetHandle = () => <span aria-hidden="true" className="pointer-events-none mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-base-content/25 sm:hidden" />;
 
-
 export const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60";
 
 // ─── Notification dialog system (self-contained; NOT the ConfirmModal) ───────
@@ -446,7 +486,9 @@ const NOTE_TONES = {
 function ModalNote({ tone = "info", children }) {
     const t = NOTE_TONES[tone] || NOTE_TONES.info;
     return (
-        <div role="note" className={`flex items-start gap-3 rounded-xl border px-3.5 py-2.5 max-sm:gap-2 max-sm:px-3 max-sm:py-1.5 ${t.box} ${tone === "info" ? "[@media(max-height:700px)]:hidden" : ""}`}>
+        <div
+            role="note"
+            className={`flex items-start gap-3 rounded-xl border px-3.5 py-2.5 max-sm:gap-2 max-sm:px-3 max-sm:py-1.5 ${t.box} ${tone === "info" ? "[@media(max-height:700px)]:hidden" : ""}`}>
             <t.Icon size={18} strokeWidth={1.9} className={`mt-px shrink-0 max-sm:h-4 max-sm:w-4 ${t.icon}`} aria-hidden="true" />
             <p className="min-w-0 break-words text-[13px] leading-snug text-base-content max-sm:text-xs">{children}</p>
         </div>
@@ -680,7 +722,15 @@ const TONE_UI = {
     warning: { on: "text-warning-content", text: "text-warning", soft: "bg-warning/10", soft2: "bg-warning/15", ring: "border-warning/70", fill: "bg-warning", color: "var(--color-warning)" },
     error: { on: "text-error-content", text: "text-error", soft: "bg-error/10", soft2: "bg-error/15", ring: "border-error/70", fill: "bg-error", color: "var(--color-error)" },
     // Admin tone = the theme's secondary colour (swap the token here if a theme needs another one).
-    admin: { on: "text-secondary-content", text: "text-secondary", soft: "bg-secondary/10", soft2: "bg-secondary/15", ring: "border-secondary/70", fill: "bg-secondary", color: "var(--color-secondary)" },
+    admin: {
+        on: "text-secondary-content",
+        text: "text-secondary",
+        soft: "bg-secondary/10",
+        soft2: "bg-secondary/15",
+        ring: "border-secondary/70",
+        fill: "bg-secondary",
+        color: "var(--color-secondary)",
+    },
 };
 const shortDay = (iso) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 // "Oct 29, 10:41 AM" (no year) for card values; the footer keeps the full date.
@@ -700,7 +750,10 @@ function Card({ icon: Icon, title, hint, tone = "primary", grow = false, childre
                 <h3 className="min-w-0 flex-1 text-sm font-medium text-base-content max-sm:text-[13px]">{title}</h3>
                 {hint && <span className="shrink-0 text-xs text-base-content/60 max-sm:text-[11px]">{hint}</span>}
             </header>
-            <div className={`px-3.5 pb-3 pt-2.5 [@media(max-height:820px)]:pb-2.5 [@media(max-height:820px)]:pt-2 max-sm:px-3 max-sm:pb-2 max-sm:pt-1.5 ${grow ? "min-h-0 flex-1 overflow-y-auto" : ""}`}>{children}</div>
+            <div
+                className={`px-3.5 pb-3 pt-2.5 [@media(max-height:820px)]:pb-2.5 [@media(max-height:820px)]:pt-2 max-sm:px-3 max-sm:pb-2 max-sm:pt-1.5 ${grow ? "min-h-0 flex-1 overflow-y-auto" : ""}`}>
+                {children}
+            </div>
         </section>
     );
 }
@@ -738,8 +791,12 @@ function Steps({ title, hint, items, tone = "primary", layout = "row" }) {
         <Card icon={ListChecks} title={title} hint={hint} tone={tone}>
             <ol className={`flex flex-col divide-y divide-base-content/10 ${row ? "@xl:flex-row @xl:divide-x @xl:divide-y-0" : ""}`}>
                 {items.map((st, i) => (
-                    <li key={i} className={`flex min-w-0 items-start gap-2.5 py-2 first:pt-0 last:pb-0 max-sm:gap-2 max-sm:py-1 ${row ? "@xl:flex-1 @xl:px-3.5 @xl:py-0 @xl:first:pl-0 @xl:last:pr-0" : ""}`}>
-                        <span className={`flex h-7 w-7 max-sm:h-6 max-sm:w-6 shrink-0 items-center justify-center rounded-full text-[13px] max-sm:text-xs font-medium ${t.soft2} ${t.text}`}>{i + 1}</span>
+                    <li
+                        key={i}
+                        className={`flex min-w-0 items-start gap-2.5 py-2 first:pt-0 last:pb-0 max-sm:gap-2 max-sm:py-1 ${row ? "@xl:flex-1 @xl:px-3.5 @xl:py-0 @xl:first:pl-0 @xl:last:pr-0" : ""}`}>
+                        <span className={`flex h-7 w-7 max-sm:h-6 max-sm:w-6 shrink-0 items-center justify-center rounded-full text-[13px] max-sm:text-xs font-medium ${t.soft2} ${t.text}`}>
+                            {i + 1}
+                        </span>
                         <span className="min-w-0 break-words text-[13px] leading-snug text-base-content/80 self-center max-sm:text-xs">{st}</span>
                     </li>
                 ))}
@@ -822,7 +879,14 @@ function MediaContext({ ctx, media, onAction, when }) {
                     icon={Film}
                     title="About this title"
                     cols="@xl:grid-cols-4"
-                    rows={[["Title", m.bare], ["Type", cap(m.kind)], m.isShow ? ["Episode", m.subtitle || m.code] : ["Year", year], ["Library", ctx.library], ["Added", fmtShort(when)], ["Status", "Ready to watch"]]}
+                    rows={[
+                        ["Title", m.bare],
+                        ["Type", cap(m.kind)],
+                        m.isShow ? ["Episode", m.subtitle || m.code] : ["Year", year],
+                        ["Library", ctx.library],
+                        ["Added", fmtShort(when)],
+                        ["Status", "Ready to watch"],
+                    ]}
                 />
                 <Steps
                     title="What you can do"
@@ -1029,7 +1093,12 @@ function Context({ ctx, n, media, onAction }) {
                                 ["Devices", ctx.deviceCount != null ? String(ctx.deviceCount) : null],
                             ]}
                         />
-                        <InfoCard icon={Monitor} title="This sign-in" tone="admin" rows={[...deviceRows(ctx), ["Signed in", fmtShort(n.createdAt)], ["Event", ctx.multi ? "Additional device" : "New device"]]} />
+                        <InfoCard
+                            icon={Monitor}
+                            title="This sign-in"
+                            tone="admin"
+                            rows={[...deviceRows(ctx), ["Signed in", fmtShort(n.createdAt)], ["Event", ctx.multi ? "Additional device" : "New device"]]}
+                        />
                     </div>
                     <Steps
                         title="What to check"
@@ -1105,7 +1174,11 @@ function Context({ ctx, n, media, onAction }) {
                     />
                     <Steps
                         title="What you can do"
-                        items={["Choose View details to see the cast, trailer and more.", "Check your library: it shows there once the title has been added.", "Ask an administrator if you would like it added."]}
+                        items={[
+                            "Choose View details to see the cast, trailer and more.",
+                            "Check your library: it shows there once the title has been added.",
+                            "Ask an administrator if you would like it added.",
+                        ]}
                     />
                     <ModalNote tone="info">You asked FLUX to remind you about this title. Being released does not mean it is in your library yet.</ModalNote>
                 </>
@@ -1266,9 +1339,9 @@ function Context({ ctx, n, media, onAction }) {
                     </div>
                     {ctx.adminOnly && (
                         <div className="flex justify-center">
-                        <ModalBadge tone="error" icon={ShieldCheck}>
-                            Sent to administrators only
-                        </ModalBadge>
+                            <ModalBadge tone="error" icon={ShieldCheck}>
+                                Sent to administrators only
+                            </ModalBadge>
                         </div>
                     )}
                 </>
@@ -1313,7 +1386,9 @@ function HeroVisual({ poster, single, person, avatar, Icon, tone }) {
     }
     if (single) {
         return (
-            <span className={`flex aspect-[2/3] h-24 max-sm:h-[4.5rem] shrink-0 items-center justify-center rounded-xl border sm:h-28 [@media(max-height:820px)]:h-20 sm:[@media(max-height:820px)]:h-20 ${t.ring} ${t.text}`}  aria-hidden="true">
+            <span
+                className={`flex aspect-[2/3] h-24 max-sm:h-[4.5rem] shrink-0 items-center justify-center rounded-xl border sm:h-28 [@media(max-height:820px)]:h-20 sm:[@media(max-height:820px)]:h-20 ${t.ring} ${t.text}`}
+                aria-hidden="true">
                 <Icon size={28} strokeWidth={1.6} />
             </span>
         );
@@ -1334,14 +1409,15 @@ function HeroVisual({ poster, single, person, avatar, Icon, tone }) {
         return (
             <span
                 className={`flex h-14 w-14 max-sm:h-11 max-sm:w-11 shrink-0 items-center justify-center rounded-full border sm:h-16 sm:w-16 [@media(max-height:820px)]:h-12 [@media(max-height:820px)]:w-12 sm:[@media(max-height:820px)]:h-12 sm:[@media(max-height:820px)]:w-12 ${t.ring} ${t.text}`}
-                
                 aria-hidden="true">
                 <User size={26} strokeWidth={1.6} />
             </span>
         );
     }
     return (
-        <span className={`flex h-14 w-14 max-sm:h-11 max-sm:w-11 shrink-0 items-center justify-center rounded-2xl border sm:h-16 sm:w-16 [@media(max-height:820px)]:h-12 [@media(max-height:820px)]:w-12 sm:[@media(max-height:820px)]:h-12 sm:[@media(max-height:820px)]:w-12 ${t.ring} ${t.text}`}  aria-hidden="true">
+        <span
+            className={`flex h-14 w-14 max-sm:h-11 max-sm:w-11 shrink-0 items-center justify-center rounded-2xl border sm:h-16 sm:w-16 [@media(max-height:820px)]:h-12 [@media(max-height:820px)]:w-12 sm:[@media(max-height:820px)]:h-12 sm:[@media(max-height:820px)]:w-12 ${t.ring} ${t.text}`}
+            aria-hidden="true">
             <Icon size={26} strokeWidth={1.6} />
         </span>
     );
@@ -1403,7 +1479,8 @@ export function NotificationModal({ id, onClose: onCloseNow, onAction, markRead 
     const sub = single ? [cap(single.kind), single.subtitle].filter(Boolean).join(" · ") : null; // e.g. "Series · S01E02"
     const person = (ctx?.kind === "signup" || ctx?.kind === "adminsignin" || ctx?.kind === "signin") && !ctx.userDeleted;
     // Real profile picture: the person a sign-up / admin notice is about, or your own for your account notices.
-    const avatarUrl = ctx && !ctx.userDeleted ? (ctx.kind === "signup" || ctx.kind === "adminsignin" ? ctx.user?.avatar : ctx.kind === "signin" || ctx.kind === "account" ? me?.avatar : null) || null : null;
+    const avatarUrl =
+        ctx && !ctx.userDeleted ? (ctx.kind === "signup" || ctx.kind === "adminsignin" ? ctx.user?.avatar : ctx.kind === "signin" || ctx.kind === "account" ? me?.avatar : null) || null : null;
 
     // Which look the header takes (state first, then the notification's own tone).
     const state = isLoading ? "loading" : isError ? (notFound ? "gone" : "error") : !n ? "gone" : "ok";
@@ -1427,7 +1504,14 @@ export function NotificationModal({ id, onClose: onCloseNow, onAction, markRead 
     const title = state === "loading" ? "Loading…" : state === "ok" ? heading : "Notification unavailable";
 
     return (
-        <ModalShell modal={MODALS.notificationDetails} closing={closing} data-notification-id={id} data-notification-kind={ctx?.kind || state} onClose={onClose} labelledBy="notif-modal-title" describedBy="notif-modal-desc">
+        <ModalShell
+            modal={MODALS.notificationDetails}
+            closing={closing}
+            data-notification-id={id}
+            data-notification-kind={ctx?.kind || state}
+            onClose={onClose}
+            labelledBy="notif-modal-title"
+            describedBy="notif-modal-desc">
             <ModalScroll>
                 {/* Close cross: zero-height sticky rail, so the button stays at the top-right while header + body scroll under it */}
                 <div className="sticky top-0 z-20 h-0">
@@ -1441,7 +1525,14 @@ export function NotificationModal({ id, onClose: onCloseNow, onAction, markRead 
                 </div>
                 <header className="relative shrink-0 border-b border-base-content/10">
                     <div className="flex items-center gap-3.5 px-4 py-5 sm:gap-4 sm:px-6 sm:py-6 [@media(max-height:700px)]:py-4 sm:[@media(max-height:700px)]:py-4 max-sm:gap-3 max-sm:px-3 max-sm:py-3">
-                        <HeroVisual poster={state === "ok" ? singlePoster : null} single={state === "ok" && !!single} person={state === "ok" ? person : null} avatar={state === "ok" ? avatarUrl : null} Icon={HeadIcon} tone={headTone} />
+                        <HeroVisual
+                            poster={state === "ok" ? singlePoster : null}
+                            single={state === "ok" && !!single}
+                            person={state === "ok" ? person : null}
+                            avatar={state === "ok" ? avatarUrl : null}
+                            Icon={HeadIcon}
+                            tone={headTone}
+                        />
                         <div className="min-w-0 flex-1 pr-11">
                             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                                 <ModalBadge tone={headTone} icon={HeadIcon}>
@@ -1572,7 +1663,11 @@ export function TrailerModal({ trailerKey, onClose: onCloseNow }) {
                 aria-modal="true"
                 aria-label="Trailer">
                 <SheetStyle />
-                <div data-modal-sheet="" data-state={closing ? "closing" : "open"} className="w-full max-w-3xl aspect-video rounded-t-2xl sm:rounded-2xl overflow-hidden shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                <div
+                    data-modal-sheet=""
+                    data-state={closing ? "closing" : "open"}
+                    className="w-full max-w-3xl aspect-video rounded-t-2xl sm:rounded-2xl overflow-hidden shadow-2xl"
+                    onClick={(e) => e.stopPropagation()}>
                     <iframe src={`https://www.youtube.com/embed/${trailerKey}?autoplay=1`} title="Trailer" className="w-full h-full" allow="autoplay; fullscreen" allowFullScreen />
                 </div>
             </div>
@@ -1611,7 +1706,11 @@ export function NotInLibraryModal({ title, poster, isSeries, onClose: onCloseNow
             role="dialog"
             aria-modal="true"
             aria-labelledby="nil-title">
-            <div data-modal-sheet="" data-state={closing ? "closing" : "open"} className="w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-base-200 border border-white/10 pb-[env(safe-area-inset-bottom)] sm:pb-0 shadow-2xl overflow-x-hidden" onClick={(e) => e.stopPropagation()}>
+            <div
+                data-modal-sheet=""
+                data-state={closing ? "closing" : "open"}
+                className="w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-base-200 border border-white/10 pb-[env(safe-area-inset-bottom)] sm:pb-0 shadow-2xl overflow-x-hidden"
+                onClick={(e) => e.stopPropagation()}>
                 <SheetStyle />
                 <div className="flex items-start gap-4 p-5 sm:p-6">
                     {poster ? (
@@ -1656,7 +1755,6 @@ export function NotInLibraryModal({ title, poster, isSeries, onClose: onCloseNow
         document.body,
     );
 }
-
 
 // ─── Remind me dialog (upcoming titles) ──────────────────────────────────────
 // Same look and size as the notification dialogs (h-[80dvh] w-[60dvw]), but self-contained: the Rm* pieces below are
@@ -1734,7 +1832,8 @@ function RmShell({ modal, onClose, closing = false, busy, labelledBy, children }
 function RmBadge({ tone = "primary", icon: Icon, children }) {
     const look = { primary: "border-primary/60 text-primary", success: "border-success/60 text-success", info: "border-info/60 text-info" }[tone];
     return (
-        <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border bg-transparent px-2.5 py-1 text-xs font-medium leading-none max-sm:px-2 max-sm:py-0.5 max-sm:text-[11px] ${look}`}>
+        <span
+            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border bg-transparent px-2.5 py-1 text-xs font-medium leading-none max-sm:px-2 max-sm:py-0.5 max-sm:text-[11px] ${look}`}>
             {Icon && <Icon size={13} strokeWidth={2} aria-hidden="true" />}
             {children}
         </span>
@@ -1777,7 +1876,9 @@ function RmSteps({ title, hint, items }) {
             <ol className="flex flex-col divide-y divide-base-content/10 @xl:flex-row @xl:divide-x @xl:divide-y-0">
                 {items.map((st, i) => (
                     <li key={i} className="flex min-w-0 items-start gap-2.5 py-2 max-sm:gap-2 max-sm:py-1 first:pt-0 last:pb-0 @xl:flex-1 @xl:px-3.5 @xl:py-0 @xl:first:pl-0 @xl:last:pr-0">
-                        <span className="flex h-7 w-7 max-sm:h-6 max-sm:w-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[13px] max-sm:text-xs font-medium text-primary">{i + 1}</span>
+                        <span className="flex h-7 w-7 max-sm:h-6 max-sm:w-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[13px] max-sm:text-xs font-medium text-primary">
+                            {i + 1}
+                        </span>
                         <span className="min-w-0 self-center wrap-break-word text-[13px] max-sm:text-xs leading-snug text-base-content/80">{st}</span>
                     </li>
                 ))}
@@ -1844,7 +1945,9 @@ export function ReminderModal({ title, poster, isSeries, releaseLabel, countdown
                 <header className="relative shrink-0 border-b border-base-content/10">
                     <div className="flex items-center gap-3.5 px-4 py-5 sm:gap-4 sm:px-6 sm:py-6 [@media(max-height:700px)]:py-4 sm:[@media(max-height:700px)]:py-4 max-sm:gap-3 max-sm:px-3 max-sm:py-3">
                         {finished ? (
-                            <span className="flex h-14 w-14 max-sm:h-11 max-sm:w-11 shrink-0 items-center justify-center rounded-2xl border border-success/70 text-success sm:h-16 sm:w-16 [@media(max-height:820px)]:h-12 [@media(max-height:820px)]:w-12" aria-hidden="true">
+                            <span
+                                className="flex h-14 w-14 max-sm:h-11 max-sm:w-11 shrink-0 items-center justify-center rounded-2xl border border-success/70 text-success sm:h-16 sm:w-16 [@media(max-height:820px)]:h-12 [@media(max-height:820px)]:w-12"
+                                aria-hidden="true">
                                 <Check size={26} strokeWidth={1.8} />
                             </span>
                         ) : poster && !imgFailed ? (
@@ -1856,7 +1959,9 @@ export function ReminderModal({ title, poster, isSeries, releaseLabel, countdown
                                 className="aspect-2/3 h-24 max-sm:h-[4.5rem] shrink-0 rounded-lg border border-base-content/15 object-cover shadow-md sm:h-28 [@media(max-height:820px)]:h-20"
                             />
                         ) : (
-                            <span className="flex aspect-2/3 h-24 max-sm:h-[4.5rem] shrink-0 items-center justify-center rounded-xl border border-primary/70 text-primary sm:h-28 [@media(max-height:820px)]:h-20" aria-hidden="true">
+                            <span
+                                className="flex aspect-2/3 h-24 max-sm:h-[4.5rem] shrink-0 items-center justify-center rounded-xl border border-primary/70 text-primary sm:h-28 [@media(max-height:820px)]:h-20"
+                                aria-hidden="true">
                                 <Film size={28} strokeWidth={1.6} />
                             </span>
                         )}
@@ -1895,7 +2000,9 @@ export function ReminderModal({ title, poster, isSeries, releaseLabel, countdown
                                         ]}
                                     />
                                 </RmCard>
-                                <RmNote tone="success">{done === "removed" ? "You can set the reminder again any time from this page." : "You can remove the reminder any time from this page."}</RmNote>
+                                <RmNote tone="success">
+                                    {done === "removed" ? "You can set the reminder again any time from this page." : "You can remove the reminder any time from this page."}
+                                </RmNote>
                             </>
                         ) : (
                             <>
@@ -1926,7 +2033,11 @@ export function ReminderModal({ title, poster, isSeries, releaseLabel, countdown
                                     hint="Takes one click"
                                     items={["Choose Confirm to set the reminder.", "On the release date FLUX adds a notification to your bell.", "Open it to see the details page."]}
                                 />
-                                {error ? <RmNote tone="error">{error}</RmNote> : <RmNote tone="info">A release does not mean the title is in your library yet. It shows there once it has been added.</RmNote>}
+                                {error ? (
+                                    <RmNote tone="error">{error}</RmNote>
+                                ) : (
+                                    <RmNote tone="info">A release does not mean the title is in your library yet. It shows there once it has been added.</RmNote>
+                                )}
                             </>
                         )}
                     </div>
@@ -2179,7 +2290,26 @@ function ConfirmDialogBody({ modal, onClose: onCloseNow, onConfirm, title, subti
 const STEP_ICON_TONE = { error: "text-error", warning: "text-warning", success: "text-success", info: "text-info" };
 const NOTE_BORDER = { error: "border-error/70", warning: "border-warning/70", info: "border-info/70" };
 
-function ConfirmDetailBody({ modal, onClose: onCloseNow, onConfirm, title, section, subtitle, message, tone, confirmText, cancelText, loading, facts, factsTitle, steps, stepsTitle, icon, confirmIcon, note }) {
+function ConfirmDetailBody({
+    modal,
+    onClose: onCloseNow,
+    onConfirm,
+    title,
+    section,
+    subtitle,
+    message,
+    tone,
+    confirmText,
+    cancelText,
+    loading,
+    facts,
+    factsTitle,
+    steps,
+    stepsTitle,
+    icon,
+    confirmIcon,
+    note,
+}) {
     const [closing, requestClose] = useModalExit(onCloseNow);
     const uid = useId();
     const key = tone in CONFIRM_TONE ? tone : "warning";
@@ -2197,7 +2327,9 @@ function ConfirmDetailBody({ modal, onClose: onCloseNow, onConfirm, title, secti
             <ModalScroll>
                 <header className="shrink-0 border-b border-base-content/10">
                     <div className="flex items-center gap-3.5 px-4 py-4 [@media(max-height:820px)]:py-3 sm:gap-4 sm:px-6 max-sm:gap-3 max-sm:px-3 max-sm:py-3">
-                        <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-base-content/15 bg-base-300 ${t.text} max-sm:h-10 max-sm:w-10`} aria-hidden="true">
+                        <span
+                            className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-base-content/15 bg-base-300 ${t.text} max-sm:h-10 max-sm:w-10`}
+                            aria-hidden="true">
                             <HeadIcon size={20} strokeWidth={1.9} />
                         </span>
                         <div className="min-w-0 flex-1">
@@ -2224,7 +2356,9 @@ function ConfirmDetailBody({ modal, onClose: onCloseNow, onConfirm, title, secti
                                 {factsTitle && <p className="mb-2 [@media(max-height:820px)]:mb-1 text-sm text-base-content/70 max-sm:text-[13px]">{factsTitle}</p>}
                                 <dl className="divide-y divide-base-content/10 overflow-hidden rounded-xl border border-base-content/15 bg-base-100">
                                     {facts.map((f, i) => (
-                                        <div key={`${f.label}-${i}`} className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-x-4 px-4 py-3 [@media(max-height:820px)]:py-2 text-sm max-sm:px-3 max-sm:py-2.5 max-sm:text-[13px] sm:grid-cols-[10rem_minmax(0,1fr)]">
+                                        <div
+                                            key={`${f.label}-${i}`}
+                                            className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-x-4 px-4 py-3 [@media(max-height:820px)]:py-2 text-sm max-sm:px-3 max-sm:py-2.5 max-sm:text-[13px] sm:grid-cols-[10rem_minmax(0,1fr)]">
                                             <dt className="text-base-content/60">{f.label}</dt>
                                             <dd className="min-w-0 break-words text-base-content">{f.value ?? "—"}</dd>
                                         </div>
@@ -2234,8 +2368,13 @@ function ConfirmDetailBody({ modal, onClose: onCloseNow, onConfirm, title, secti
                         )}
 
                         {noteText && (
-                            <div id={`${uid}-d`} role="note" className={`flex items-center gap-3.5 rounded-xl border bg-base-100 px-4 py-3 [@media(max-height:820px)]:py-2 max-sm:gap-3 max-sm:px-3 max-sm:py-2.5 ${NOTE_BORDER[key]}`}>
-                                <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-base-content/15 bg-base-300 ${t.text} max-sm:h-9 max-sm:w-9`} aria-hidden="true">
+                            <div
+                                id={`${uid}-d`}
+                                role="note"
+                                className={`flex items-center gap-3.5 rounded-xl border bg-base-100 px-4 py-3 [@media(max-height:820px)]:py-2 max-sm:gap-3 max-sm:px-3 max-sm:py-2.5 ${NOTE_BORDER[key]}`}>
+                                <span
+                                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-base-content/15 bg-base-300 ${t.text} max-sm:h-9 max-sm:w-9`}
+                                    aria-hidden="true">
                                     <HeadIcon size={18} strokeWidth={1.9} />
                                 </span>
                                 <p className="min-w-0 break-words text-sm leading-snug text-base-content max-sm:text-[13px]">{noteText}</p>
@@ -2326,7 +2465,22 @@ export function ConfirmDialog({
             />
         );
     }
-    return <ConfirmDialogBody modal={modal} onClose={onClose} onConfirm={onConfirm} title={title} subtitle={subtitle} message={message} tone={tone} confirmText={confirmText} cancelText={cancelText} loading={loading} facts={facts} note={note} />;
+    return (
+        <ConfirmDialogBody
+            modal={modal}
+            onClose={onClose}
+            onConfirm={onConfirm}
+            title={title}
+            subtitle={subtitle}
+            message={message}
+            tone={tone}
+            confirmText={confirmText}
+            cancelText={cancelText}
+            loading={loading}
+            facts={facts}
+            note={note}
+        />
+    );
 }
 
 // ─── FormModal — form dialog for pages outside the dashboard ──────────────────
@@ -2380,7 +2534,9 @@ function FormModalBody({ modal, onClose: onCloseNow, title, subtitle, size, chil
                 <header className="shrink-0 border-b border-base-content/10">
                     <div className="flex items-center gap-3.5 px-4 py-4 [@media(max-height:820px)]:py-3 sm:gap-4 sm:px-6 max-sm:gap-3 max-sm:px-3 max-sm:py-3">
                         {Icon && (
-                            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-base-content/15 bg-base-300 text-primary max-sm:h-10 max-sm:w-10" aria-hidden="true">
+                            <span
+                                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-base-content/15 bg-base-300 text-primary max-sm:h-10 max-sm:w-10"
+                                aria-hidden="true">
                                 <Icon size={20} strokeWidth={1.9} />
                             </span>
                         )}
@@ -2605,9 +2761,7 @@ const SETTINGS_CONFIRMS = {
         confirmIcon: LogOut,
         title: "Log out this device?",
         section: "Privacy · Devices",
-        message: device?.isCurrent
-            ? "You'll be signed out here right away and need to sign in again."
-            : `${device?.name ?? "That device"} will be signed out of your account and must sign in again.`,
+        message: device?.isCurrent ? "You'll be signed out here right away and need to sign in again." : `${device?.name ?? "That device"} will be signed out of your account and must sign in again.`,
         confirmLabel: "Log out",
         factsTitle: "You are about to log out",
         facts: [
@@ -2817,12 +2971,28 @@ export function AddFolderModal({ open, onClose, onAdd }) {
             )}>
             <div className="space-y-4">
                 <Field id="af-label" label="Display name" required>
-                    <Input id="af-label" name="af-label" value={label} onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()} placeholder="Movies, Anime, TV Shows…" autoFocus />
+                    <Input
+                        id="af-label"
+                        name="af-label"
+                        value={label}
+                        onChange={(e) => setLabel(e.target.value)}
+                        onKeyDown={(e) => e.key === "Enter" && submit()}
+                        placeholder="Movies, Anime, TV Shows…"
+                        autoFocus
+                    />
                 </Field>
 
                 <Field id="af-path" label="Folder path" required hint="Type the full path as the server sees it. Browse only fills in the folder name.">
                     <div className="flex items-stretch gap-2">
-                        <Input id="af-path" name="path" value={path} onChange={(e) => setPath(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()} placeholder="D:\Movies  or  /media/movies" mono />
+                        <Input
+                            id="af-path"
+                            name="path"
+                            value={path}
+                            onChange={(e) => setPath(e.target.value)}
+                            onKeyDown={(e) => e.key === "Enter" && submit()}
+                            placeholder="D:\Movies  or  /media/movies"
+                            mono
+                        />
                         <GhostButton onClick={() => fileRef.current?.click()} className="shrink-0">
                             <FolderOpen size={14} />
                             <span className="hidden sm:inline">Browse</span>
@@ -3047,7 +3217,18 @@ export function SetPinModal({ open, onClose, changing, onDone }) {
                     <Input id="np-1" name="np-1" type="password" inputMode="numeric" maxLength={6} autoComplete="off" value={pin} onChange={digits(setPinValue)} mono autoFocus />
                 </Field>
                 <Field id="np-2" label="Confirm PIN" required>
-                    <Input id="np-2" name="np-2" type="password" inputMode="numeric" maxLength={6} autoComplete="off" value={confirm} onChange={digits(setConfirm)} onKeyDown={(e) => e.key === "Enter" && save()} mono />
+                    <Input
+                        id="np-2"
+                        name="np-2"
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={6}
+                        autoComplete="off"
+                        value={confirm}
+                        onChange={digits(setConfirm)}
+                        onKeyDown={(e) => e.key === "Enter" && save()}
+                        mono
+                    />
                 </Field>
 
                 <InfoList
@@ -3178,55 +3359,55 @@ function ThemeBuilderDialog({ theme: initial, onSave, onClose }) {
                 </>
             )}>
             <div className="space-y-5">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Field id="tb-name" label="Name" required>
-                    <Input id="tb-name" name="tb-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={30} placeholder="My theme" autoFocus />
-                </Field>
-                <Field id="tb-desc" label="Description">
-                    <Input id="tb-desc" name="tb-desc" value={desc} onChange={(e) => setDesc(e.target.value)} maxLength={60} placeholder="Short description" />
-                </Field>
-            </div>
-
-            <Field id="tb-scheme" label="Base scheme" hint="Sets native form controls and scrollbars to light or dark.">
-                <Seg
-                    opts={[
-                        { id: "dark", label: "Dark" },
-                        { id: "light", label: "Light" },
-                    ]}
-                    value={scheme}
-                    onChange={setScheme}
-                />
-            </Field>
-
-            {/* Live preview */}
-            <div className="overflow-hidden rounded-box border border-base-content/20" style={{ background: safe("--color-base-100") }} aria-label="Theme preview">
-                <div className="flex items-center gap-2 px-3 py-2" style={{ background: safe("--color-base-300") }}>
-                    <span className="h-2 w-10 rounded-md" style={{ background: safe("--color-primary") }} />
-                    <span className="h-2 w-6 rounded-md" style={{ background: safe("--color-base-content"), opacity: 0.4 }} />
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <Field id="tb-name" label="Name" required>
+                        <Input id="tb-name" name="tb-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={30} placeholder="My theme" autoFocus />
+                    </Field>
+                    <Field id="tb-desc" label="Description">
+                        <Input id="tb-desc" name="tb-desc" value={desc} onChange={(e) => setDesc(e.target.value)} maxLength={60} placeholder="Short description" />
+                    </Field>
                 </div>
-                <div className="flex items-center justify-between gap-3 p-3">
-                    <div className="min-w-0 flex-1 rounded-field p-3" style={{ background: safe("--color-base-200"), color: safe("--color-base-content") }}>
-                        <p className="truncate text-sm font-semibold">{name.trim() || "Sample title"}</p>
-                        <p className="mt-0.5 text-xs" style={{ opacity: 0.65 }}>
-                            This is how text looks on a surface.
-                        </p>
+
+                <Field id="tb-scheme" label="Base scheme" hint="Sets native form controls and scrollbars to light or dark.">
+                    <Seg
+                        opts={[
+                            { id: "dark", label: "Dark" },
+                            { id: "light", label: "Light" },
+                        ]}
+                        value={scheme}
+                        onChange={setScheme}
+                    />
+                </Field>
+
+                {/* Live preview */}
+                <div className="overflow-hidden rounded-box border border-base-content/20" style={{ background: safe("--color-base-100") }} aria-label="Theme preview">
+                    <div className="flex items-center gap-2 px-3 py-2" style={{ background: safe("--color-base-300") }}>
+                        <span className="h-2 w-10 rounded-md" style={{ background: safe("--color-primary") }} />
+                        <span className="h-2 w-6 rounded-md" style={{ background: safe("--color-base-content"), opacity: 0.4 }} />
                     </div>
-                    <div className="flex shrink-0 flex-col gap-1.5">
-                        <span className="rounded-field px-3 py-1.5 text-center text-xs font-medium" style={{ background: safe("--color-primary"), color: safe("--color-primary-content") }}>
-                            Play
-                        </span>
-                        <span className="rounded-field px-3 py-1.5 text-center text-xs font-medium" style={{ background: safe("--color-accent"), color: safe("--color-accent-content") }}>
-                            Trailer
-                        </span>
+                    <div className="flex items-center justify-between gap-3 p-3">
+                        <div className="min-w-0 flex-1 rounded-field p-3" style={{ background: safe("--color-base-200"), color: safe("--color-base-content") }}>
+                            <p className="truncate text-sm font-semibold">{name.trim() || "Sample title"}</p>
+                            <p className="mt-0.5 text-xs" style={{ opacity: 0.65 }}>
+                                This is how text looks on a surface.
+                            </p>
+                        </div>
+                        <div className="flex shrink-0 flex-col gap-1.5">
+                            <span className="rounded-field px-3 py-1.5 text-center text-xs font-medium" style={{ background: safe("--color-primary"), color: safe("--color-primary-content") }}>
+                                Play
+                            </span>
+                            <span className="rounded-field px-3 py-1.5 text-center text-xs font-medium" style={{ background: safe("--color-accent"), color: safe("--color-accent-content") }}>
+                                Trailer
+                            </span>
+                        </div>
                     </div>
                 </div>
-            </div>
 
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                {Object.entries(VAR_LABELS).map(([k, lbl]) => (
-                    <ColorField key={k} id={`tb-${k}`} label={lbl} value={vars[k] ?? ""} onChange={(v) => sv(k, v)} />
-                ))}
-            </div>
+                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                    {Object.entries(VAR_LABELS).map(([k, lbl]) => (
+                        <ColorField key={k} id={`tb-${k}`} label={lbl} value={vars[k] ?? ""} onChange={(v) => sv(k, v)} />
+                    ))}
+                </div>
             </div>
         </FormModal>
     );

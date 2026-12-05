@@ -39,9 +39,18 @@ async function loadStore() {
 
 // Same atomic write pattern as metadataStore.js / libraryController.js
 // (temp file → fsync → rename) — no torn writes if the process dies mid-save.
-async function persist() {
+// Saves run one after another (a queue), and each uses its own temp file name: two saves started in the same millisecond used to share
+// one temp file — the first rename moved it and the second failed with "ENOENT … rename".
+let _persistChain = Promise.resolve();
+let _persistSeq = 0;
+function persist() {
+    _persistChain = _persistChain.then(writeStore, writeStore);
+    return _persistChain;
+}
+async function writeStore() {
+    const tmp = `${STORE_FILE}.tmp.${process.pid}.${Date.now()}.${++_persistSeq}`;
     try {
-        const tmp = `${STORE_FILE}.tmp.${process.pid}.${Date.now()}`;
+        await fs.promises.mkdir(path.dirname(STORE_FILE), { recursive: true });
         const fd = await fs.promises.open(tmp, "w");
         try {
             await fd.writeFile(JSON.stringify(store, null, 2), "utf-8");
@@ -53,8 +62,12 @@ async function persist() {
         console.log(`[Trailers] Saved cache to ${STORE_FILE}`);
     } catch (err) {
         console.error("[Trailers] Save failed:", err.message);
+        fs.promises.rm(tmp, { force: true }).catch(() => {});
     }
 }
+
+const EMPTY_RETRY_MS = 10 * 60 * 1000;
+const LIBRARY_TTL_MS = 6 * 60 * 60 * 1000;
 
 // ─── Discover cache (new titles from your studios, not yet in library) ────────
 
@@ -64,6 +77,8 @@ async function getDiscoverCache(ttlMs) {
     if (!entry) return null;
     const age = Date.now() - new Date(entry.generatedAt).getTime();
     if (age > ttlMs) return null;
+    // An EMPTY list is not "fresh for 3 days": it was usually built before the library existed / was enriched. Look again after 10 minutes.
+    if (!entry.items?.length && age > EMPTY_RETRY_MS) return null;
     return entry;
 }
 
@@ -80,7 +95,14 @@ async function setDiscoverCache(items, companyIds) {
 
 async function getLibraryCache() {
     await loadStore();
-    return store.library;
+    const entry = store.library;
+    if (!entry) return null;
+    // Rebuilt (a read of metadata that is already cached — no TMDB calls) when empty, or older than 6 h, so newly added / newly enriched
+    // titles show up without anyone pressing "refresh".
+    const age = Date.now() - new Date(entry.generatedAt).getTime();
+    if (!entry.items?.length && age > EMPTY_RETRY_MS) return null;
+    if (age > LIBRARY_TTL_MS) return null;
+    return entry;
 }
 
 async function setLibraryCache(items) {

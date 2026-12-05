@@ -3,6 +3,7 @@ import { Code2, Copy, Check } from "lucide-react";
 import { Card, Row, DangerButton, GhostButton, SectionLabel, copyText, hasPin } from "../Components/shared";
 import { clearHistory } from "../../../Api";
 import Logo from "../../../Components/Layout/Logo";
+import { getApiBase } from "../../../Api/connection";
 import { SettingsConfirm, PinModal } from "../../../Components/Layout/Modal";
 
 const APP_VERSION = "0.1.0";
@@ -15,7 +16,7 @@ const STACK = [
 ];
 
 export default function AboutSection({ setPrefs }) {
-    const serverUrl = import.meta.env.VITE_API_URL || "http://localhost:5000";
+    const serverUrl = getApiBase() || window.location.origin; // auto-discovered backend (Api/connection.js)
 
     const [confirm, setConfirm] = useState(null); // "history" | "prefs" | null
     const [busy, setBusy] = useState(false);

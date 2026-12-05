@@ -19,7 +19,7 @@
  * SUP_STOP_TIMEOUT_MS, SUPERVISED_ENTRY.
  */
 
-const { spawn } = require("child_process");
+const { spawn, spawnSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 
@@ -52,6 +52,7 @@ try {
 // Crash text that a restart can NOT fix. Only checked for crashes during boot (see BOOT_WINDOW_MS),
 // because server.js logs (and survives) many harmless errors while running.
 const UNFIXABLE = [
+    [/\.prisma[\\/]client|did not initialize yet|prisma generate/i, "Prisma client not generated — run in server/:  node scripts/preflight.js"],
     [/SyntaxError/, "Syntax error in code, or a corrupt JSON file"],
     [/Cannot find module|MODULE_NOT_FOUND|ERR_MODULE_NOT_FOUND/, "Missing module — run: npm install"],
     [/EADDRINUSE/, "Port already in use — another server instance is still running"],
@@ -101,6 +102,7 @@ let crashes = [];
 let lastSig = "";
 let sameSig = 0;
 let totalCrashes = 0;
+let healTried = false;
 
 function pushTail(chunk) {
     tail = (tail + chunk.toString()).slice(-8000);
@@ -157,6 +159,20 @@ function onExit(code, signal) {
     if (code === 0 && !signal) {
         log("server exited cleanly (code 0) — not restarting");
         return process.exit(0);
+    }
+    if (code === 75) {
+        // Restart requested from the dashboard (Settings → Server → Restart Server): a clean, intended restart —
+        // not a crash, so no alert, no backoff and it does not count toward the crash-loop guard.
+        log("restart requested from the dashboard — starting again");
+        return setTimeout(start, 500);
+    }
+
+    // Prisma client missing (fresh install, deleted node_modules…) → prepare it automatically ONCE, then start again.
+    if (!healTried && /\.prisma[\\/]client|did not initialize yet|prisma generate/i.test(tail)) {
+        healTried = true;
+        log("database client missing — preparing it automatically, then starting again");
+        preflight(true);
+        return setTimeout(start, 500);
     }
 
     totalCrashes++;
@@ -224,4 +240,13 @@ process.on("SIGTERM", () => stopChild("SIGTERM"));
 process.on("SIGUSR2", () => stopChild("SIGUSR2 (nodemon restart)"));
 process.on("SIGBREAK", () => stopChild("SIGBREAK"));
 
+// ─── preflight: folders, tables and database client are prepared BEFORE the server starts ───
+function preflight(force = false) {
+    if (process.env.FLUX_SKIP_PROVISION === "1" || process.env.SUPERVISED_ENTRY || (!force && process.env.FLUX_PREFLIGHT_DONE === "1")) return;
+    const script = path.join(__dirname, "scripts", "preflight.js");
+    if (!fs.existsSync(script)) return log("scripts/preflight.js is missing");
+    const r = spawnSync(process.execPath, [script], { cwd: __dirname, stdio: "inherit", env: { ...process.env, FLUX_PREFLIGHT_DONE: "" } });
+    if (r.status !== 0) log(`preflight finished with exit ${r.status} — read the message above for what to fix`);
+}
+preflight();
 start();

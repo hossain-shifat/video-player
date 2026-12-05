@@ -25,7 +25,9 @@ const { playbackDenial, STREAM_COOKIE } = require("../middleware/requirePlayback
 const notificationService = require("../../services/notificationService");
 const { recoverAccount } = require("../../utils/user/userStore");
 
-const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || "").toLowerCase().trim();
+// Read at call time: the setup wizard stores the administrator email in FLUX's secure config (no .env edit needed) and
+// configManager keeps process.env.ADMIN_EMAIL current, so "register/login with that email → administrator" keeps working.
+const adminEmail = () => (process.env.ADMIN_EMAIL || "").toLowerCase().trim();
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -182,12 +184,19 @@ function buildUserResponse(user) {
 }
 
 function isAdminEmail(email) {
-    return ADMIN_EMAIL && email.toLowerCase().trim() === ADMIN_EMAIL;
+    const a = adminEmail();
+    return !!a && email.toLowerCase().trim() === a;
 }
 
 // ─── POST /auth/register ──────────────────────────────────────────────────────
+// Sign-in rules from Settings → Authentication / Email (read live; default = on, i.e. the old behaviour).
+const flag = (name) => String(process.env[name] ?? "true").toLowerCase() !== "false";
+
 router.post("/register", limits.register, async (req, res) => {
     try {
+        if (!flag("AUTH_REGISTRATION_ENABLED")) {
+            return res.status(403).json({ error: "New registrations are turned off on this server.", code: "REGISTRATION_DISABLED" });
+        }
         const { email, password, name } = req.body || {};
 
         if (typeof email !== "string" || typeof password !== "string" || typeof name !== "string" || !email || !password || !name.trim()) {
@@ -227,7 +236,10 @@ router.post("/register", limits.register, async (req, res) => {
         // ADMIN_EMAIL gets the admin role + approval, but must still prove it owns the address
         // (OTP) unless the explicit bootstrap switch ADMIN_SKIP_EMAIL_VERIFICATION=true is set.
         const isAdmin = isAdminEmail(emailNorm);
-        const skipVerify = isAdmin && ADMIN_SKIP_VERIFY;
+        // "Email verification requirement" off → ordinary sign-ups skip the code (they still wait for approval).
+        // The administrator account ALWAYS has to prove it owns its address.
+        const verificationOff = !isAdmin && (!flag("AUTH_EMAIL_VERIFICATION_REQUIRED") || !flag("EMAIL_VERIFICATION_ENABLED"));
+        const skipVerify = (isAdmin && ADMIN_SKIP_VERIFY) || verificationOff;
 
         let user;
         try {
@@ -255,10 +267,10 @@ router.post("/register", limits.register, async (req, res) => {
 
         if (skipVerify) {
             return res.status(201).json({
-                message: "Admin account created and approved.",
+                message: isAdmin ? "Admin account created and approved." : "Account created. An administrator will review it.",
                 userId: user.id,
                 requiresVerification: false,
-                isAdmin: true,
+                isAdmin,
                 accessToken,
                 refreshToken,
                 sessionId: session.id,
@@ -388,6 +400,9 @@ router.post("/resend-otp", authenticateJWT, limits.resend, async (req, res) => {
 // ─── POST /auth/login ─────────────────────────────────────────────────────────
 router.post("/login", limits.login, limits.loginAccount, async (req, res) => {
     try {
+        if (!flag("AUTH_PASSWORD_LOGIN_ENABLED")) {
+            return res.status(403).json({ error: "Password sign-in is turned off. Use Google sign-in.", code: "PASSWORD_LOGIN_DISABLED" });
+        }
         const { email, password } = req.body || {};
 
         if (typeof email !== "string" || typeof password !== "string" || !email || !password) {
@@ -757,7 +772,10 @@ setTimeout(() => warmShowcase(), 1500).unref?.();
 // ─── POST /auth/forgot-password ───────────────────────────────────────────────
 // Emails a 6-digit reset code. ALWAYS answers the same way (no account enumeration); 60 s cooldown and
 // 5 codes / hour per account. Works for password AND Google-only accounts (the latter can then set a password).
-router.post("/forgot-password", ...limits.forgot, async (req, res) => {
+router.post("/forgot-password", ...limits.forgot, async (req, res, next) => {
+    if (!flag("EMAIL_PASSWORD_RECOVERY_ENABLED")) return res.status(403).json({ error: "Password recovery by email is turned off on this server.", code: "RECOVERY_DISABLED" });
+    next();
+}, async (req, res) => {
     const generic = { message: "If an account exists for that email, a reset code is on its way.", cooldownSec: OTP_RESEND_COOLDOWN_MS / 1000 };
     try {
         const email = String(req.body?.email || "").toLowerCase().trim();
@@ -863,12 +881,20 @@ router.get("/google", (req, res) => {
     const state = crypto.randomBytes(24).toString("base64url");
     const secure = !!(req.secure || String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim() === "https");
     res.cookie(OAUTH_STATE_COOKIE, state, { httpOnly: true, sameSite: "lax", secure, path: "/auth", maxAge: 10 * 60 * 1000 });
+    // Remember WHICH frontend address started the sign-in so the callback returns the browser to it (LAN IP, Docker/CasaOS
+    // host, reverse-proxy domain …) instead of a fixed address. Only origins the server already trusts are accepted.
+    const ret = String(req.query.return || "");
+    if (ret && require("../../utils/system/originPolicy").isOriginAllowed(ret)) {
+        res.cookie("flux_oauth_return", ret, { httpOnly: true, sameSite: "lax", secure, path: "/auth", maxAge: 10 * 60 * 1000 });
+    }
     res.redirect(getAuthUrl(state));
 });
 
 // ─── GET /auth/google/callback ────────────────────────────────────────────────
 router.get("/google/callback", async (req, res) => {
-    const FRONTEND_URL = process.env.ALLOWED_ORIGINS?.split(",")[0]?.trim() || "http://localhost:5173";
+    const returned = readCookie(req, "flux_oauth_return");
+    res.clearCookie("flux_oauth_return", { path: "/auth" });
+    const FRONTEND_URL = returned && require("../../utils/system/originPolicy").isOriginAllowed(returned) ? returned : process.env.ALLOWED_ORIGINS?.split(",")[0]?.trim() || "http://localhost:5173";
 
     try {
         if (!isGoogleEnabled()) {
@@ -901,6 +927,7 @@ router.get("/google/callback", async (req, res) => {
         const isAdmin = isAdminEmail(emailNorm);
 
         if (!user) {
+            if (!flag("AUTH_REGISTRATION_ENABLED") && !isAdmin) return res.redirect(`${FRONTEND_URL}/login?error=registration_disabled`);
             user = await prisma.user.create({
                 data: {
                     email: emailNorm,

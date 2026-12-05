@@ -240,3 +240,48 @@ model AuditEvent {
   @@index([action, createdAt])
   @@map("audit_events")
 }
+
+// ─── Configuration store (created automatically by config/provision.js — no manual step needed) ───
+// Declared here only so `prisma db push` knows the tables and never removes them. FLUX reads/writes them through
+// raw SQL (config/configDb.js), so no `prisma generate` is needed for them. Timestamps are ISO-8601 TEXT.
+// Secrets are AES-256-GCM encrypted; the master key is NOT in this database (server/secrets/config-master.key or FLUX_MASTER_KEY).
+model SystemSetting {
+  key            String  @id
+  category       String  @default("general")
+  isSecret       Boolean @default(false)
+  valuePlain     String?
+  valueEnc       String?
+  iv             String?
+  tag            String?
+  encVersion     Int     @default(1)
+  keyId          String?
+  source         String  @default("dashboard") // dashboard | migrated | generated
+  envFingerprint String?
+  updatedById    String?
+  createdAt      String
+  updatedAt      String
+
+  @@index([category])
+  @@map("system_settings")
+}
+
+// Singleton row id="singleton". status: "incomplete" | "complete" — the setup wizard exists only while incomplete.
+model InstallState {
+  id                String  @id @default("singleton")
+  status            String  @default("incomplete")
+  legacy            Boolean @default(false)
+  adminUserId       String?
+  initialAdminEmail String?
+  pinHash           String? // Argon2id hash of the Configuration PIN (never the PIN)
+  pinSetAt          String?
+  pinFailCount      Int     @default(0)
+  pinLockedUntil    String?
+  configVersion     Int     @default(0)
+  migrationJson     String  @default("{}")
+  appVersion        String?
+  completedAt       String?
+  createdAt         String
+  updatedAt         String
+
+  @@map("install_state")
+}

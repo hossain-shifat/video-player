@@ -5,8 +5,8 @@
 // the normal Authorization interceptor where needed.
 
 import { axiosInstance } from "./client";
-
-const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
+import { getApiBase } from "./connection";
+import { rewritePath } from "./endpoints";
 
 /**
  * Thin wrapper around axiosInstance for auth routes.
@@ -95,5 +95,5 @@ export const authApi = {
             data: { email, code, password },
         }),
 
-    googleLoginUrl: () => `${BASE_URL}/auth/google`,
+    googleLoginUrl: () => `${getApiBase() || window.location.origin}${rewritePath("/auth")}/google?return=${encodeURIComponent(window.location.origin)}`, // a browser navigation: absolute address + where to come back to
 };

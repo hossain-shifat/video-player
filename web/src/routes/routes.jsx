@@ -1,4 +1,5 @@
-import { createBrowserRouter, Outlet, ScrollRestoration } from "react-router";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { createBrowserRouter, Outlet, useLocation, useNavigationType } from "react-router";
 import Root from "../Layout/Root";
 import Home from "../Pages/Home/Home";
 import AllCategory from "../Pages/Category/AllCategory";
@@ -10,6 +11,7 @@ import DiscussionPage from "../Pages/Discussion/DiscussionPage";
 import DiscoverPage from "../Pages/Discover/DiscoverPage";
 import Movies from "../Pages/Media/Movies/Movies";
 import Series from "../Pages/Media/Series/Series";
+import Anime from "../Pages/Media/Anime/Anime";
 import PlayerPage from "../Pages/Player/PlayerPage";
 import Settings from "../Pages/Settings/Settings";
 import WatchList from "../Pages/WatchList/WatchList";
@@ -51,6 +53,11 @@ import DashStorage from "../Dashboard/Pages/DashStorage";
 import DashIPTV from "../Dashboard/Pages/DashIPTV";
 import DashAnnouncements from "../Dashboard/Pages/DashAnnouncements";
 import DashSubtitles from "../Dashboard/Pages/DashSubtitles";
+import DashSettings from "../Dashboard/Pages/DashSettings";
+import SetupGate from "../Setup/SetupGate";
+import WelcomePage from "../Setup/WelcomePage";
+import IntroductionPage from "../Setup/IntroductionPage";
+import SetupWizard from "../Setup/SetupWizard";
 import ErrorPreview from "../Errors/ErrorPreview";
 import ErrorShowcase from "../Errors/ErrorShowcase";
 // import Live from "../Pages/Media/Live/Live";
@@ -64,19 +71,148 @@ import MediaDetailsSkeleton from "../Components/Media/MediaDetailsSkeleton";
 const PlayerRoute = withResolvedMediaId(PlayerPage);
 const MediaDetailsRoute = withResolvedMediaId(MediaDetails, MediaDetailsSkeleton);
 
-// Single, app-wide scroll restoration. Every route below is a child of this pathless shell, so the one
-// <ScrollRestoration /> covers main app, dashboard, auth, playback and error branches.
-// PUSH/REPLACE -> top of page. Back/Forward (POP) -> previous position.
+// ─── App-wide scroll restoration ─────────────────────────────────────────────────────────────────────
+// Replaces <ScrollRestoration />. Why: on reload the saved position was applied while the page was still
+// short (auth gate / data loading). The browser clamped it to the bottom (footer), and when the content then
+// grew, scroll anchoring kept the footer in view -> page ended up at the END.
+// Here the saved position is applied only once the page is tall enough, with scroll anchoring off while waiting.
+//   PUSH            -> top (or #hash target)
+//   REPLACE         -> position untouched
+//   POP / reload    -> saved position, applied when the page is tall enough (max 5 s, user scroll cancels)
+if (typeof window !== "undefined" && "scrollRestoration" in window.history) window.history.scrollRestoration = "manual";
+
+const SCROLL_STORE = "flux:scroll";
+const SCROLL_KEEP = 60;
+const readScroll = () => {
+    try {
+        return JSON.parse(sessionStorage.getItem(SCROLL_STORE)) || {};
+    } catch {
+        return {};
+    }
+};
+const writeScroll = (key, y) => {
+    try {
+        const all = readScroll();
+        delete all[key]; // re-insert so the newest keys stay last
+        all[key] = Math.round(y);
+        const keys = Object.keys(all);
+        if (keys.length > SCROLL_KEEP) for (const k of keys.slice(0, keys.length - SCROLL_KEEP)) delete all[k];
+        sessionStorage.setItem(SCROLL_STORE, JSON.stringify(all));
+    } catch {
+        /* storage full / blocked — restoration is best-effort */
+    }
+};
+
+function AppScroll() {
+    const location = useLocation();
+    const navType = useNavigationType();
+    const keyRef = useRef(location.key);
+    const restoringRef = useRef(false);
+
+    // Save (throttled to one write per frame). Never while a restore is pending: the page is still short then and
+    // the clamped value would overwrite the real saved position.
+    useEffect(() => {
+        let raf = 0;
+        const save = () => {
+            if (!restoringRef.current) writeScroll(keyRef.current, window.scrollY);
+        };
+        const onScroll = () => {
+            if (raf) return;
+            raf = requestAnimationFrame(() => {
+                raf = 0;
+                save();
+            });
+        };
+        window.addEventListener("scroll", onScroll, { passive: true });
+        window.addEventListener("pagehide", save);
+        return () => {
+            window.removeEventListener("scroll", onScroll);
+            window.removeEventListener("pagehide", save);
+            if (raf) cancelAnimationFrame(raf);
+        };
+    }, []);
+
+    // Runs before paint on every navigation (and on first load / reload).
+    useLayoutEffect(() => {
+        keyRef.current = location.key;
+        restoringRef.current = false;
+
+        if (navType === "PUSH") {
+            const id = location.hash ? decodeURIComponent(location.hash.slice(1)) : "";
+            if (id) {
+                const raf = requestAnimationFrame(() => {
+                    const el = document.getElementById(id);
+                    if (el) el.scrollIntoView();
+                    else window.scrollTo(0, 0);
+                });
+                return () => cancelAnimationFrame(raf);
+            }
+            window.scrollTo(0, 0);
+            return;
+        }
+        if (navType !== "POP") return; // REPLACE: leave the position alone
+
+        const target = readScroll()[location.key];
+        if (!(target > 0)) {
+            window.scrollTo(0, 0);
+            return;
+        }
+
+        restoringRef.current = true;
+        const root = document.documentElement;
+        const prevAnchor = root.style.overflowAnchor;
+        root.style.overflowAnchor = "none";
+        let done = false;
+        let ro = null;
+        let timer = 0;
+        const stop = ["wheel", "touchstart", "mousedown", "keydown"];
+
+        const finish = () => {
+            if (done) return;
+            done = true;
+            ro?.disconnect();
+            clearTimeout(timer);
+            stop.forEach((e) => window.removeEventListener(e, finish));
+            root.style.overflowAnchor = prevAnchor;
+            restoringRef.current = false;
+        };
+        const attempt = (force) => {
+            if (done) return;
+            const max = root.scrollHeight - window.innerHeight;
+            if (max >= target - 2 || force) {
+                window.scrollTo(0, Math.min(target, Math.max(max, 0)));
+                finish();
+            } // else: still too short — stay put (top), not at the bottom
+        };
+
+        stop.forEach((e) => window.addEventListener(e, finish, { passive: true }));
+        ro = new ResizeObserver(() => attempt(false));
+        ro.observe(document.body);
+        timer = setTimeout(() => attempt(true), 5000);
+        attempt(false);
+        return finish;
+    }, [location.key, navType, location.hash]);
+
+    return null;
+}
+
+// Every route below is a child of this pathless shell, so one <AppScroll /> covers main app, dashboard,
+// auth, playback and error branches.
 function AppShell() {
     return (
-        <>
+        <SetupGate>
             <Outlet />
-            <ScrollRestoration />
-        </>
+            <AppScroll />
+        </SetupGate>
     );
 }
 
 const routes = [
+    // ─── First-run installation (SetupGate sends everyone here until InstallState is "complete", then away again) ───
+    { path: "/setup", Component: WelcomePage },
+    { path: "/setup/introduction", Component: IntroductionPage },
+    { path: "/setup/wizard", Component: SetupWizard },
+
     // ─── Authentication — full pages on their own layout (no Navbar / Footer) ─────────────────
     // /login and /register bounce signed-in users away (GuestOnly). /verify-email, /pending and
     // /access-* need a session but NOT an approved/verified one, so they are not behind AuthGate.
@@ -130,6 +266,7 @@ const routes = [
                     { path: "uploads", Component: DashUploads },
                     { path: "storage", Component: DashStorage },
                     { path: "announcements", Component: DashAnnouncements },
+                    { path: "settings", Component: DashSettings }, // server configuration (admin only; the API enforces it too)
                 ],
             },
         ],
@@ -157,6 +294,7 @@ const routes = [
                     { path: "live/category/:slug", Component: LiveCategory },
                     { path: "movies", Component: Movies },
                     { path: "series", Component: Series },
+                    { path: "anime", Component: Anime },
                     { path: "settings", Component: Settings },
                     { path: "watchlist", Component: WatchList },
                     { path: "my-activity", Component: WatchTime },

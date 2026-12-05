@@ -1,0 +1,13 @@
+**/node_modules
+**/dist
+.git
+.flux
+server/data
+server/logs
+server/secrets
+server/.env
+**/.env
+temp
+docs
+*.log
+*.flux-backup

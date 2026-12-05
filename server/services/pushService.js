@@ -96,6 +96,29 @@ function _loadServiceAccount() {
     return null;
 }
 
+/** Forget the current Firebase app so the next init() reads the (changed) credentials. */
+function reset() {
+    _state = "uninitialised";
+    _reason = "not-initialised";
+    _message = "";
+    _messaging = null;
+    _connectivity = { checked: false, ok: null, code: null, message: "", at: null };
+    try {
+        const { getApps, deleteApp } = require("firebase-admin/app");
+        for (const a of getApps()) if (a.name === "[DEFAULT]") deleteApp(a).catch(() => {});
+    } catch {
+        /* firebase-admin missing */
+    }
+}
+try {
+    require("../config/configManager").onChange("firebase", () => {
+        reset();
+        setTimeout(init, 300); // let the old app finish deleting
+    });
+} catch {
+    /* config manager unavailable */
+}
+
 /** Idempotent. Safe to call at boot and lazily. Never throws. */
 function init() {
     if (_state !== "uninitialised") return _state === "ready";
@@ -283,4 +306,4 @@ async function sendToDevices(devices, payload) {
     return result;
 }
 
-module.exports = { init, isEnabled, getStatus, checkConnectivity, sendToDevices };
+module.exports = { init, isEnabled, getStatus, checkConnectivity, sendToDevices, reset };

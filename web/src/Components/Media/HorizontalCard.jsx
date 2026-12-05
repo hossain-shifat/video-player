@@ -16,15 +16,38 @@ import { useCardStyle } from "../../Pages/Settings/Components/shared";
  *   menu (ReactNode) · renderMenu(buttonClassName) — lets each design style the ⋮ button
  *   ring · aspect ("video" default | "poster")
  * Rich props (flat designs; classic ignores them):
- *   tone ("primary" movie | "accent" series) · tag { text, icon } · tab · bottomTile
+ *   tone ("primary" movie | "accent" series | "secondary" anime) · tag { text, icon } · tab · bottomTile
  *   heading · meta · completed
+ * Type badge (every design):
+ *   type ("movie" | "series" | "anime") — shows the same Movie / Series / Anime badge as the poster cards.
+ *   When `type` is not given it is taken from `tone` (primary → movie, accent → series, secondary → anime).
+ *   Nothing is shown when neither is passed.
  * variant — design id to force (settings preview); otherwise follows the user setting.
  */
+
+// ─── Type badge (shared by every shell) ──────────────────────────────────────
+const TYPE_LABEL = { movie: "Movie", series: "Series", anime: "Anime" };
+const TONE_TO_TYPE = { primary: "movie", accent: "series", secondary: "anime" };
+const TYPE_BADGE = {
+    movie: "bg-primary/90 text-primary-content",
+    series: "bg-accent/90 text-accent-content",
+    anime: "bg-secondary/90 text-white",
+};
+
+function resolveType(type, tone) {
+    const t = type ?? TONE_TO_TYPE[tone];
+    return TYPE_LABEL[t] ? t : null;
+}
+
+function TypeBadge({ type }) {
+    return <span className={`text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md ${TYPE_BADGE[type]}`}>{TYPE_LABEL[type]}</span>;
+}
 
 // ─── Classic (original design, default) ──────────────────────────────────────
 const CLASSIC_MENU_BTN = "shrink-0 mt-0.5 mx-2 border-0 leading-none flex items-center justify-center rounded-md text-white/60 hover:text-white cursor-pointer transition-colors";
 
-function ClassicHorizontalCard({ to, state, onClick, thumbnail, badge, centerOverlay, progress, footerText, title, menu, renderMenu, ring = true, aspect = "video" }) {
+function ClassicHorizontalCard({ to, state, onClick, thumbnail, badge, centerOverlay, progress, footerText, title, menu, renderMenu, ring = true, aspect = "video", type, tone }) {
+    const kind = resolveType(type, tone);
     const Wrapper = to ? Link : "div";
     // Click-only cards render as keyboard-operable buttons: Enter / Space activate onClick.
     // target check keeps nested controls (e.g. the ⋮ menu) from also firing the card.
@@ -48,6 +71,13 @@ function ClassicHorizontalCard({ to, state, onClick, thumbnail, badge, centerOve
                 {thumbnail}
 
                 <div className="absolute inset-0 bg-linear-to-t from-black/55 via-transparent to-transparent" />
+
+                {/* type badge: top-right like the poster cards; moves to top-left when the caller already uses top-right */}
+                {kind && (
+                    <div className={`absolute top-2 z-10 ${badge ? "left-2" : "right-2"}`}>
+                        <TypeBadge type={kind} />
+                    </div>
+                )}
 
                 {badge && <div className="absolute top-2 right-2 z-10">{badge}</div>}
 
@@ -76,10 +106,15 @@ function ClassicHorizontalCard({ to, state, onClick, thumbnail, badge, centerOve
 
 // ─── Flux ─────────────────────────────────────────────────────────────────────
 const FLUX_MENU_BTN = "flex size-7 cursor-pointer items-center justify-center rounded-md border-none bg-base-200 text-base-content transition-colors hover:bg-base-100";
-const TONE_BG = { primary: "bg-primary text-primary-content", accent: "bg-accent text-accent-content" };
-const TONE_BAR = { primary: "bg-primary", accent: "bg-accent" };
+const TONE_BG = { primary: "bg-primary text-primary-content", accent: "bg-accent text-accent-content", secondary: "bg-secondary text-white" };
+const TYPE_TO_TONE = { movie: "primary", series: "accent", anime: "secondary" };
+const TONE_BAR = { primary: "bg-primary", accent: "bg-accent", secondary: "bg-secondary" };
 
-function FluxHorizontalCard({ to, state, onClick, thumbnail, badge, progress, completed, title, menu, renderMenu, tag, tone = "primary", tab, bottomTile, heading, meta }) {
+function FluxHorizontalCard({ to, state, onClick, thumbnail, badge, progress, completed, title, menu, renderMenu, tag: tagProp, tone: toneProp, type, tab, bottomTile, heading, meta }) {
+    // a given `type` wins; otherwise the caller's tone; a caller tag keeps its own text/icon
+    const kind = resolveType(type, toneProp);
+    const tone = type && TYPE_TO_TONE[kind] ? TYPE_TO_TONE[kind] : (toneProp ?? "primary");
+    const tag = tagProp ?? (kind && !badge ? { text: TYPE_LABEL[kind] } : undefined);
     const Wrapper = to ? Link : "div";
     const handleKeyDown = (e) => {
         if (e.target !== e.currentTarget) return;

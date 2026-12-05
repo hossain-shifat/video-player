@@ -59,17 +59,12 @@ function isRestricted(r, words = restrictedWords()) {
 }
 
 async function tmdb(endpoint, params = {}) {
-    const url = new URL(`${TMDB_BASE}${endpoint}`);
-    url.searchParams.set("api_key", process.env.TMDB_API_KEY);
-    url.searchParams.set("language", process.env.TMDB_LANGUAGE || "en-US");
-    url.searchParams.set("include_adult", "false");
-    for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 8000);
+    // the shared TMDB client: works with the read-access token OR the API key, rate-limited and retried
+    const { tmdbFetch } = require("../../metadata/tmdb");
+    let timer;
+    const timeout = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error("TMDB timeout")), 8000)));
     try {
-        const res = await fetch(url.toString(), { signal: ctrl.signal });
-        if (!res.ok) throw new Error(`TMDB ${res.status}`);
-        return await res.json();
+        return await Promise.race([tmdbFetch(endpoint, { include_adult: "false", ...params }), timeout]);
     } finally {
         clearTimeout(timer);
     }
@@ -140,7 +135,7 @@ function shuffle(a) {
 
 /** Starts building the pool in the background (called at server start so the first visitor never waits). */
 function warm() {
-    if (enabled() && process.env.TMDB_API_KEY && !cache.loading && Date.now() - cache.at > TTL_MS) refresh();
+    if (enabled() && require("../../metadata/tmdb").isTmdbConfigured() && !cache.loading && Date.now() - cache.at > TTL_MS) refresh();
 }
 
 /**
@@ -150,10 +145,10 @@ function warm() {
  */
 async function getShowcase(n = 30) {
     if (!enabled()) return { posters: [], reason: "disabled" };
-    if (!process.env.TMDB_API_KEY) {
+    if (!require("../../metadata/tmdb").isTmdbConfigured()) {
         if (!warnedKey) {
             warnedKey = true;
-            console.warn("[Showcase] TMDB_API_KEY is not set on the server — the browser will try TMDB directly, else abstract tiles.");
+            console.warn("[Showcase] No TMDB key configured on the server — the poster wall shows abstract tiles until one is set (Settings → Metadata).");
         }
         return { posters: [], reason: "no_api_key" };
     }

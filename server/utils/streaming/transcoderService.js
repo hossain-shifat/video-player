@@ -125,9 +125,15 @@ function recordAudioOffset(fileId, offsetSec) {
 // ─── Config ───────────────────────────────────────────────────────────────────
 
 const TEMP_DIR = process.env.HLS_TEMP_DIR || path.join(__dirname, "../../../temp/hls");
-const SESSION_TIMEOUT_MS = parseInt(process.env.SESSION_TIMEOUT_MS || "1200000", 10); // 20 min idle
+// Live settings (Settings → Streaming): re-read from process.env on every use, so a dashboard change applies at once
+// to the next session / next sweep without touching sessions that are already running.
+const liveInt = (name, def) => {
+    const n = parseInt(process.env[name], 10);
+    return Number.isFinite(n) ? n : def;
+};
+const SESSION_TIMEOUT_MS = 1200000; // exported default; the effective value is liveInt("SESSION_TIMEOUT_MS")
 const SEGMENT_DURATION = parseInt(process.env.HLS_SEGMENT_DURATION || "4", 10); // seconds
-const MAX_SESSIONS = parseInt(process.env.MAX_SESSIONS || "10", 10);
+const maxSessions = () => liveInt("MAX_SESSIONS", 10);
 
 // How many segments ahead of current transcode position before we restart.
 // Was 24s (Jellyfin's conservative default) — widened to 60s. HLS.js often
@@ -195,7 +201,7 @@ let _hwProfileCache = null;
 let _hwBroken = false;
 
 async function getHWProfile() {
-    if (_hwBroken) return PROFILES.cpu;
+    if (_hwBroken || process.env.TRANSCODE_PREFERENCE === "cpu") return PROFILES.cpu; // Settings → Streaming → CPU only
     if (_hwProfileCache) return _hwProfileCache;
     _hwProfileCache = await detectHW();
     return _hwProfileCache;
@@ -1479,7 +1485,7 @@ async function createSession({ mediaId, filePath, decision, mediaInfo, startSegm
 }
 
 async function _createSessionInternal({ mediaId, filePath, decision, mediaInfo, startSegment, sharedKey, reuseSessionId = null }) {
-    if (sessions.size >= MAX_SESSIONS) {
+    if (sessions.size >= maxSessions()) {
         await evictOldestSession();
     }
 
@@ -1768,7 +1774,7 @@ function startSweeper() {
         const now = Date.now();
         const toKill = [];
         for (const [, s] of sessions) {
-            if (s.status === "running" && now - s.lastAccessedAt > SESSION_TIMEOUT_MS) {
+            if (s.status === "running" && now - s.lastAccessedAt > liveInt("SESSION_TIMEOUT_MS", SESSION_TIMEOUT_MS)) {
                 toKill.push(s);
             }
             // FIX: "done" sessions must survive long enough for player to consume all segments.

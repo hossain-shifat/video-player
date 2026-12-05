@@ -213,8 +213,20 @@ async function libraryUserIds(folderId) {
  * @param {number}  [opts.dedupeWindowMs]
  * @returns {Promise<Array>} created Notification rows ([] on failure)
  */
+// Server-wide event switches (Settings → Notifications). Default = on, i.e. unchanged behaviour.
+const TYPE_SWITCH = {
+    security: "NOTIFY_NEW_DEVICE_SIGNIN",
+    admin_signin: "NOTIFY_NEW_DEVICE_SIGNIN",
+    new_media: "NOTIFY_NEW_MEDIA",
+    storage: "NOTIFY_LOW_STORAGE",
+    announcement: "NOTIFY_ANNOUNCEMENTS",
+    announcement_admin: "NOTIFY_ANNOUNCEMENTS",
+};
+const eventEnabled = (type) => !TYPE_SWITCH[type] || String(process.env[TYPE_SWITCH[type]] ?? "true").toLowerCase() !== "false";
+
 async function notify({ userIds, type = TYPES.SYSTEM, title, body = "", meta = null, url = null, dedupeKey = null, dedupeWindowMs = 0 }) {
     try {
+        if (!eventEnabled(type)) return [];
         if (!schemaReady()) {
             console.error(`[Notify] ✖ Dropping "${title}" — ${SCHEMA_HELP}`);
             return [];

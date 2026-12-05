@@ -6,15 +6,17 @@
  * OPTIONAL — graceful no-op if GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET are missing.
  */
 
-const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
-const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET;
-const GOOGLE_CALLBACK_URL = process.env.GOOGLE_CALLBACK_URL || "http://localhost:5000/auth/google/callback";
+// Read at call time (configManager keeps process.env current) so dashboard edits apply without a restart.
+// The sign-in switch lives in Settings → Authentication (AUTH_GOOGLE_LOGIN_ENABLED).
+const clientId = () => process.env.GOOGLE_CLIENT_ID;
+const clientSecret = () => process.env.GOOGLE_CLIENT_SECRET;
+const callbackUrl = () => process.env.GOOGLE_CALLBACK_URL || `http://localhost:${process.env.PORT || 5000}/auth/google/callback`;
 
 /**
  * Whether Google OAuth is fully configured.
  */
 function isGoogleEnabled() {
-    return !!(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET);
+    return !!(clientId() && clientSecret()) && String(process.env.AUTH_GOOGLE_LOGIN_ENABLED ?? "true").toLowerCase() !== "false";
 }
 
 /**
@@ -25,8 +27,8 @@ function getAuthUrl(state) {
     if (!isGoogleEnabled()) return null;
 
     const params = new URLSearchParams({
-        client_id: GOOGLE_CLIENT_ID,
-        redirect_uri: GOOGLE_CALLBACK_URL,
+        client_id: clientId(),
+        redirect_uri: callbackUrl(),
         response_type: "code",
         scope: "openid email profile",
         access_type: "offline",
@@ -52,9 +54,9 @@ async function exchangeCode(code) {
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({
             code,
-            client_id: GOOGLE_CLIENT_ID,
-            client_secret: GOOGLE_CLIENT_SECRET,
-            redirect_uri: GOOGLE_CALLBACK_URL,
+            client_id: clientId(),
+            client_secret: clientSecret(),
+            redirect_uri: callbackUrl(),
             grant_type: "authorization_code",
         }),
     });

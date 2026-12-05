@@ -39,7 +39,8 @@ function useOptimisticList(mutationFn, applyToList) {
 }
 
 export function useNotifications() {
-    const { isAuthenticated } = useAuth();
+    const { isAuthenticated: signedIn, canBrowse } = useAuth();
+    const isAuthenticated = signedIn && canBrowse; // unverified / blocked accounts only get 403s — do not call
 
     const query = useQuery({
         queryKey: NOTIFICATION_KEYS.list,
@@ -87,7 +88,8 @@ export function useNotifications() {
 
 /** Full details for one notification (type-specific context + verified destination), loaded from the API. */
 export function useNotificationDetail(id) {
-    const { isAuthenticated } = useAuth();
+    const { isAuthenticated: signedIn, canBrowse } = useAuth();
+    const isAuthenticated = signedIn && canBrowse; // unverified / blocked accounts only get 403s — do not call
     return useQuery({
         queryKey: NOTIFICATION_KEYS.detail(id),
         queryFn: () => getNotification(id).then((r) => r.notification),
@@ -103,7 +105,8 @@ export function useNotificationDetail(id) {
  * system notification is routed globally in main.jsx.)
  */
 export function usePushLifecycle() {
-    const { isAuthenticated, user } = useAuth();
+    const { isAuthenticated: signedIn, canBrowse, user } = useAuth();
+    const isAuthenticated = signedIn && canBrowse;
     const qc = useQueryClient();
 
     useEffect(() => {
@@ -124,12 +127,14 @@ export function usePushState() {
 // ─── Settings hooks ───────────────────────────────────────────────────────────
 
 export function usePushStatus() {
-    const { isAuthenticated } = useAuth();
+    const { isAuthenticated: signedIn, canBrowse } = useAuth();
+    const isAuthenticated = signedIn && canBrowse; // unverified / blocked accounts only get 403s — do not call
     return useQuery({ queryKey: NOTIFICATION_KEYS.status, queryFn: getPushStatus, enabled: isAuthenticated, staleTime: 5 * 60_000 });
 }
 
 export function useNotificationPreferences() {
-    const { isAuthenticated } = useAuth();
+    const { isAuthenticated: signedIn, canBrowse } = useAuth();
+    const isAuthenticated = signedIn && canBrowse; // unverified / blocked accounts only get 403s — do not call
     const qc = useQueryClient();
 
     const query = useQuery({ queryKey: NOTIFICATION_KEYS.prefs, queryFn: getNotificationPreferences, enabled: isAuthenticated, staleTime: 60_000 });
@@ -150,7 +155,8 @@ export function useNotificationPreferences() {
 }
 
 export function usePushDevices() {
-    const { isAuthenticated } = useAuth();
+    const { isAuthenticated: signedIn, canBrowse } = useAuth();
+    const isAuthenticated = signedIn && canBrowse; // unverified / blocked accounts only get 403s — do not call
     const qc = useQueryClient();
 
     const query = useQuery({ queryKey: NOTIFICATION_KEYS.devices, queryFn: getPushDevices, enabled: isAuthenticated, staleTime: 30_000 });

@@ -18,7 +18,7 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 
-const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:5000";
+import { getApiBase } from "../../Api/connection"; // resolved at call time: same origin by default, never a hard-coded localhost
 const PING_INTERVAL_MS = 10_000; // ping every 10s
 
 // Lazy-load HLS.js only when needed (avoids bundling for direct-play users)
@@ -55,7 +55,7 @@ export function useFluxPlayer({ mediaId, autoPlay = false, quality, forceTransco
         const interval = setInterval(() => {
             const vid = videoRef.current;
             const pos = vid ? vid.currentTime : 0;
-            fetch(`${API_BASE}/stream/sessions/${sessionId}/ping`, {
+            fetch(`${getApiBase()}/stream/sessions/${sessionId}/ping`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ positionSec: pos }),
@@ -73,7 +73,7 @@ export function useFluxPlayer({ mediaId, autoPlay = false, quality, forceTransco
         }
         if (sessionIdRef.current) {
             // Best-effort: kill session on server
-            fetch(`${API_BASE}/stream/sessions/${sessionIdRef.current}`, {
+            fetch(`${getApiBase()}/stream/sessions/${sessionIdRef.current}`, {
                 method: "DELETE",
                 keepalive: true,
             }).catch(() => {});
@@ -103,7 +103,7 @@ export function useFluxPlayer({ mediaId, autoPlay = false, quality, forceTransco
 
             let info;
             try {
-                const res = await fetch(`${API_BASE}/stream/video/${encodeURIComponent(mediaId)}?${params}`);
+                const res = await fetch(`${getApiBase()}/stream/video/${encodeURIComponent(mediaId)}?${params}`);
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 info = await res.json();
             } catch (e) {
@@ -135,7 +135,7 @@ export function useFluxPlayer({ mediaId, autoPlay = false, quality, forceTransco
                 setSessionId(info.sessionId);
                 sessionIdRef.current = info.sessionId;
 
-                const hlsUrl = `${API_BASE}${info.hlsUrl}`;
+                const hlsUrl = `${getApiBase()}${info.hlsUrl}`;
 
                 // Native HLS (Safari)
                 if (video.canPlayType("application/vnd.apple.mpegurl")) {

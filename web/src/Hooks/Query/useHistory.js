@@ -8,7 +8,7 @@ import { useAuth } from "../../Auth/AuthContext";
 import { getAuthToken } from "../../Api/client";
 import { getHistory, deleteHistory, clearHistory } from "../../Api/history";
 
-const BASE = import.meta.env.VITE_API_URL || "http://localhost:5000";
+import { getApiBase } from "../../Api/connection"; // resolved at call time: same origin by default, never a hard-coded localhost
 
 export const HISTORY_KEYS = {
     all: ["history"],
@@ -33,6 +33,8 @@ let _es = null;
 let _refs = 0;
 let _retry = null;
 let _wasDown = false;
+let _fails = 0; // consecutive failures without a successful open
+const MAX_FAILS = 6; // then stop; the 30 s poll (and focus / network-back events below) keep the data fresh
 
 function scheduleReopen(qc, ms) {
     if (_refs <= 0 || _retry) return;
@@ -48,9 +50,10 @@ function openHistoryStream(qc) {
     // Auth provider may not be registered yet on first mount — try again shortly
     // instead of giving up (otherwise live updates silently never start).
     if (!token) return scheduleReopen(qc, 500);
-    const es = new EventSource(`${BASE}/api/history/events?token=${encodeURIComponent(token)}`);
+    const es = new EventSource(`${getApiBase()}/api/history/events?token=${encodeURIComponent(token)}`);
     _es = es;
     es.onopen = () => {
+        _fails = 0;
         console.debug("[History] live stream connected");
         // Re-sync once after a drop so nothing missed while offline is lost.
         if (_wasDown) refreshLive(qc);
@@ -63,7 +66,10 @@ function openHistoryStream(qc) {
         es.close();
         if (_es === es) _es = null;
         _wasDown = true;
-        scheduleReopen(qc, 1500);
+        // exponential back-off (1.5 s → 3 → 6 … max 60 s) and give up after MAX_FAILS: a 403/401 never turns into a request every 2 s
+        _fails++;
+        if (_fails >= MAX_FAILS) return;
+        scheduleReopen(qc, Math.min(60_000, 1500 * 2 ** (_fails - 1)));
     };
 }
 
@@ -91,7 +97,17 @@ export function useHistoryLive(isAuthenticated) {
         if (!isAuthenticated || typeof EventSource === "undefined") return undefined;
         _refs++;
         openHistoryStream(qc);
+        // after giving up, try again once the tab is shown / the network is back (not on a timer)
+        const wake = () => {
+            if (document.visibilityState === "hidden" || _es || _retry || _fails < MAX_FAILS) return;
+            _fails = 0;
+            openHistoryStream(qc);
+        };
+        document.addEventListener("visibilitychange", wake);
+        window.addEventListener("online", wake);
         return () => {
+            document.removeEventListener("visibilitychange", wake);
+            window.removeEventListener("online", wake);
             _refs--;
             if (_refs <= 0) {
                 _refs = 0;
@@ -102,7 +118,8 @@ export function useHistoryLive(isAuthenticated) {
 }
 
 export function useHistory(options = {}) {
-    const { isAuthenticated } = useAuth();
+    const { isAuthenticated: signedIn, canBrowse } = useAuth();
+    const isAuthenticated = signedIn && canBrowse; // unverified / blocked accounts only get 403s — do not call
     useHistoryLive(isAuthenticated);
 
     return useQuery({

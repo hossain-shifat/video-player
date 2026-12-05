@@ -122,6 +122,14 @@ async function groupMedia(flatFiles) {
     await enrichGroups(seriesMap);
     await enrichGroups(animeMap);
 
+    // ── Pass 3b: the matched record decides the section ───────────────────────
+    // A file name alone often cannot say "anime". Once the record is known, a TV group whose record is Japanese
+    // animation is moved from the series section to the anime section (merged with an existing anime group of the
+    // same key, if any).
+    reclassifyAnime(seriesMap, animeMap);
+    syncMetadataType(animeMap, "anime");
+    syncMetadataType(seriesMap, "series");
+
     // ── Pass 4: sort + shape each group for the API response ─────────────────
     return {
         movies,
@@ -129,6 +137,78 @@ async function groupMedia(flatFiles) {
         anime: [...animeMap.values()].map(sortGroup),
         unknown,
     };
+}
+
+// ─── Section correction from metadata ─────────────────────────────────────────
+
+/**
+ * True when the metadata record is anime: either already typed "anime", or a TV record that is animated AND
+ * Japanese (original language "ja" or origin country "JP"). Movie records never qualify here.
+ */
+function isAnimeMetadata(metadata) {
+    if (!metadata || metadata._notFound) return false;
+    if (metadata.type === "anime") return true;
+    if (metadata.type !== "series") return false;
+    const animated = Array.isArray(metadata.genres) && metadata.genres.some((g) => String(g).toLowerCase() === "animation");
+    if (!animated) return false;
+    const japaneseLang = typeof metadata.language === "string" && metadata.language.toLowerCase() === "ja";
+    const japaneseOrigin = Array.isArray(metadata.originCountries) && metadata.originCountries.includes("JP");
+    return japaneseLang || japaneseOrigin;
+}
+
+/** Re-keys a group (and its seasons) under a new type so ids stay consistent with the section it now lives in. */
+function retypeGroup(group, type) {
+    group.type = type;
+    group.id = makeSeriesId(type, group.seriesKey);
+    for (const season of group.seasons.values()) {
+        season.id = makeSeasonId(group.id, season.seasonNumber);
+        for (const ep of season.episodes) {
+            if (ep.parsed) ep.parsed = { ...ep.parsed, type };
+        }
+    }
+}
+
+/** Moves series groups whose metadata is anime into the anime map, merging with a same-key anime group. */
+function reclassifyAnime(seriesMap, animeMap) {
+    for (const [key, group] of [...seriesMap.entries()]) {
+        if (!isAnimeMetadata(group.metadata)) continue;
+
+        seriesMap.delete(key);
+        if (group.metadata.type !== "anime") group.metadata = { ...group.metadata, type: "anime" };
+        retypeGroup(group, "anime");
+
+        const existing = animeMap.get(key);
+        if (!existing) {
+            animeMap.set(key, group);
+            continue;
+        }
+
+        // Same show already present in the anime section: fold the episodes in, never duplicate a file.
+        if (!existing.metadata && group.metadata) existing.metadata = group.metadata;
+        for (const [seasonNum, season] of group.seasons) {
+            const target = existing.seasons.get(seasonNum);
+            if (!target) {
+                season.id = makeSeasonId(existing.id, seasonNum);
+                existing.seasons.set(seasonNum, season);
+                continue;
+            }
+            const have = new Set(target.episodes.map((e) => e.id));
+            for (const ep of season.episodes) if (!have.has(ep.id)) target.episodes.push(ep);
+            if (!target.tmdbMeta && season.tmdbMeta) target.tmdbMeta = season.tmdbMeta;
+        }
+    }
+}
+
+/**
+ * Every group's metadata carries the type of the section it lives in. Consumers that read `metadata.type` (card badges,
+ * filters) otherwise see the raw record type, which can still say "series" for an anime group. The cached record itself
+ * is never mutated; the group gets a shallow copy.
+ */
+function syncMetadataType(groupMap, type) {
+    for (const group of groupMap.values()) {
+        const md = group.metadata;
+        if (md && typeof md === "object" && !md._notFound && md.type !== type) group.metadata = { ...md, type };
+    }
 }
 
 // ─── Group shaping ────────────────────────────────────────────────────────────

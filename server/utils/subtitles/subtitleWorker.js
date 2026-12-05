@@ -39,7 +39,7 @@ const fsp = fs.promises;
 const os = require("os");
 const path = require("path");
 const { spawn } = require("child_process");
-const { searchSubtitles, downloadSubtitle, getBudget, getUsage, SUPPORTED_LANGS, LANG_LABEL } = require("../../services/subDLService");
+const { isConfigured: providerConfigured, searchSubtitles, downloadSubtitle, getBudget, getUsage, SUPPORTED_LANGS, LANG_LABEL } = require("../../services/subDLService");
 const store = require("./subtitleStore");
 
 // ─── Tunables ────────────────────────────────────────────────────────────────
@@ -1871,6 +1871,20 @@ async function adminRetryMissing({ mediaIds = [], all = false, status = "" } = {
 
 // ─── Tick ────────────────────────────────────────────────────────────────────
 
+// The provider key is looked at on EVERY tick: no key → no queue work and no request (one log line); the moment a key exists
+// (Settings, .env + restart) the worker simply starts. Queued titles are not "failed" just because there was no key.
+let _noKeyLogged = false;
+function providerReady() {
+    if (providerConfigured()) {
+        if (_noKeyLogged) console.log("[SubtitleWorker] SubSource API key found — subtitle search starts now.");
+        _noKeyLogged = false;
+        return true;
+    }
+    if (!_noKeyLogged) console.log("[SubtitleWorker] No SubSource API key — online subtitle search is idle until one is set (Settings → Metadata).");
+    _noKeyLogged = true;
+    return false;
+}
+
 async function processNext() {
     if (_running || _stopped) return;
     if (_retryAfter && Date.now() < _retryAfter) return;
@@ -1883,9 +1897,10 @@ async function processNext() {
 
     _running = true;
     try {
-        const entry = store.dequeue(); // sync, in-memory
+        const online = providerReady();
+        const entry = online ? store.dequeue() : null; // sync, in-memory
         if (entry) await processEntry(entry);
-        else if (!(AUDIT_ENABLED && (await auditOne())) && Date.now() - _lastUpgradeScan > 3_600_000) {
+        else if (!(AUDIT_ENABLED && (await auditOne())) && online && Date.now() - _lastUpgradeScan > 3_600_000) {
             // SUBTITLE_AUDIT=0 only switches off the legacy-file audit; due fallback upgrades must still be scanned.
             _lastUpgradeScan = Date.now();
             const n = store.requeueUpgradesDue(); // fallbacks whose re-check date has come → look for better candidates
@@ -1932,6 +1947,7 @@ function getStatus() {
         paused: cooling,
         pauseUntil: cooling ? new Date(_retryAfter).toISOString() : null,
         started: _started,
+        providerConfigured: providerConfigured(),
         idle: isIdle(),
         activeSessions: activeSessions(),
         stats: { ..._stats },

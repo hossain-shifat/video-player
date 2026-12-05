@@ -104,6 +104,8 @@ function normalise(item) {
     return {
         id: item.id,
         type: "series",
+        // anime groups are series for every behaviour (seasons, episodes…) but get their own badge
+        isAnime: item.type === "anime" || item.parsed?.type === "anime",
         title: item.metadata?.title ?? item.title ?? item.name ?? "Unknown",
         year: item.metadata?.year ?? item.year ?? null,
         poster: item.metadata?.poster ?? item.poster ?? null,
@@ -177,8 +179,8 @@ function ClassicMediaCard({ item, onPlay, onWatchTrailer, isLoading, badge: badg
                     <span
                         className={`text-[9px] font-bold uppercase tracking-wider
                                      px-1.5 py-0.5 rounded-md
-                                     ${media.type === "series" ? "bg-accent/90 text-accent-content" : "bg-primary/90 text-primary-content"}`}>
-                        {media.type === "series" ? "Series" : "Movie"}
+                                     ${media.isAnime ? "bg-secondary/90 text-white" : media.type === "series" ? "bg-accent/90 text-accent-content" : "bg-primary/90 text-primary-content"}`}>
+                        {media.isAnime ? "Anime" : media.type === "series" ? "Series" : "Movie"}
                     </span>
                 </div>
 
@@ -324,10 +326,11 @@ function getSeasonEpLabel(item) {
 
 // ─── Flux MediaCard ───────────────────────────────────────────────────────────
 // Flat card, no outline. Corner rating tab, type-coloured tags (primary = movie,
-// accent = series), one-line meta footer, tiled actions on hover (lg+).
+// accent = series, secondary = anime), one-line meta footer, tiled actions on hover (lg+).
 const FLUX_TONE = {
     movie: "bg-primary text-primary-content",
     series: "bg-accent text-accent-content",
+    anime: "bg-secondary text-white",
 };
 
 function FluxTag({ type, className = "", children }) {
@@ -415,7 +418,7 @@ function FluxMediaCard({ item, onWatchTrailer, badge: badgeProp, badgeDot: dotPr
                     {/* Top-left: resolution tag + saved tiles */}
                     {!isUpcoming && (resolution || favourited || watchlisted) && (
                         <div className="absolute left-2 top-2 flex flex-col items-start gap-1.5">
-                            {resolution && <FluxTag type={media.type}>{resolution}</FluxTag>}
+                            {resolution && <FluxTag type={media.isAnime ? "anime" : media.type}>{resolution}</FluxTag>}
                             {(favourited || watchlisted) && (
                                 <div className="flex gap-1">
                                     {favourited && (
@@ -436,7 +439,7 @@ function FluxMediaCard({ item, onWatchTrailer, badge: badgeProp, badgeDot: dotPr
                     {/* Bottom-left: runtime / seasons + episodes */}
                     {!isUpcoming && lengthLabel && (
                         <div className="absolute bottom-2 left-2">
-                            <FluxTag type={media.type} className="py-[3px] tracking-wide">
+                            <FluxTag type={media.isAnime ? "anime" : media.type} className="py-[3px] tracking-wide">
                                 {lengthLabel}
                             </FluxTag>
                         </div>
@@ -476,7 +479,7 @@ function FluxMediaCard({ item, onWatchTrailer, badge: badgeProp, badgeDot: dotPr
                 <div className="px-2.5 pb-2.5 pt-2.5">
                     <p className="truncate text-[13px] font-medium leading-tight text-base-content">{media.title}</p>
                     <p className="mt-1 truncate font-mono text-[11px] uppercase tracking-wide text-base-content/80">
-                        {media.type === "series" ? "Series" : "Movie"}
+                        {media.isAnime ? "Anime" : media.type === "series" ? "Series" : "Movie"}
                         {media.year != null && ` · ${media.year}`}
                     </p>
                 </div>

@@ -7,7 +7,7 @@
  */
 
 function requireRole(...roles) {
-    return function (req, res, next) {
+    const requireRoleMiddleware = function requireRoleMiddleware(req, res, next) {
         if (!req.user) {
             return res.status(401).json({ error: "Authentication required" });
         }
@@ -16,6 +16,8 @@ function requireRole(...roles) {
         }
         next();
     };
+    requireRoleMiddleware.roles = roles; // read by utils/system/routeRegistry.js to classify admin routes
+    return requireRoleMiddleware;
 }
 
 module.exports = { requireRole };

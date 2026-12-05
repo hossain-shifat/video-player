@@ -7,7 +7,10 @@
         "start": "node supervisor.js",
         "dev": "nodemon --exec \"node supervisor.js\"",
         "dev:raw": "nodemon server.js",
-        "test": "node --test \"tests/*.test.js\""
+        "test": "node --test \"tests/*.test.js\"",
+        "postinstall": "node scripts/generate-client.js",
+        "predev": "node scripts/preflight.js --soft",
+        "prestart": "node scripts/preflight.js --soft"
     },
     "dependencies": {
         "@libsql/client": "^0.17.3",
@@ -23,6 +26,7 @@
         "jsonwebtoken": "^9.0.3",
         "mime-types": "^3.0.2",
         "multer": "^2.2.0",
+        "nodemailer": "^7.0.13",
         "playwright": "^1.60.0",
         "prisma": "^7.8.0",
         "resend": "^6.12.3",

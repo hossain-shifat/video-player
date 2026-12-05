@@ -432,3 +432,6 @@ playwright-report
 playwright.config.ts
 *.env
 tests
+
+# FLUX launcher state
+.flux/

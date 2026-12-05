@@ -1,4 +1,5 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { getApiBase } from "../../Api/connection";
 import { Bookmark, ArrowUpDown, X, Hourglass, Star, CalendarClock, Layers } from "lucide-react";
 import { useApi } from "../../Context/apiContext";
 import MediaCard from "../../Components/Media/MediaCard";
@@ -575,8 +576,7 @@ const WatchList = () => {
     }, [visible, sort]);
 
     const handlePlay = (rawItem) => {
-        const base = import.meta.env.VITE_API_URL || "http://localhost:5000";
-        const url = rawItem.streamUrl ? `${base}${rawItem.streamUrl}` : null;
+        const url = rawItem.streamUrl ? `${getApiBase()}${rawItem.streamUrl}` : null;
         if (url) window.open(url, "_blank");
     };
     const handleTrailer = (normItem) => {

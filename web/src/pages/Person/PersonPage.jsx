@@ -1,3 +1,4 @@
+import { tmdbGet } from "../../Api/metadata";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useParams, useLocation, useSearchParams, Link } from "react-router";
@@ -7,28 +8,21 @@ import MediaRow from "../../Components/Media/MediaRow";
 import SeeAllPage from "../../Components/Media/SeeAllPage";
 import { routeId } from "../../Utils/shortId.js";
 
-const TMDB_KEY = import.meta.env.VITE_TMDB_API_KEY;
-const TMDB_BASE = "https://api.themoviedb.org/3";
 const IMG_BASE = "https://image.tmdb.org/t/p";
 
 // ─── TMDB: person + credits + socials in ONE call ─────────────────────────────
 async function fetchPerson(personId, name) {
-    if (!TMDB_KEY) throw new Error("NO_KEY");
-
     let id = /^\d+$/.test(personId) && personId !== "0" ? personId : null;
 
     // No tmdbPersonId on cast entry → search by name
     if (!id && name) {
-        const r = await fetch(`${TMDB_BASE}/search/person?api_key=${TMDB_KEY}&query=${encodeURIComponent(name)}&language=en-US`);
-        if (!r.ok) return null;
-        const d = await r.json();
+        const d = await tmdbGet("/search/person", { query: name, language: "en-US" }).catch((e) => ((e?.status === 503 || e?.response?.status === 503) ? Promise.reject(new Error("NO_KEY")) : null));
+        if (!d) return null;
         id = d.results?.[0]?.id;
     }
     if (!id) return null;
 
-    const r = await fetch(`${TMDB_BASE}/person/${id}?api_key=${TMDB_KEY}&language=en-US&append_to_response=combined_credits,external_ids`);
-    if (!r.ok) return null;
-    return r.json();
+    return tmdbGet(`/person/${id}`, { language: "en-US", append_to_response: "combined_credits,external_ids" }).catch((e) => ((e?.status === 503 || e?.response?.status === 503) ? Promise.reject(new Error("NO_KEY")) : null));
 }
 
 // ─── Local library helpers ────────────────────────────────────────────────────
@@ -196,14 +190,9 @@ function buildKnownFor(person, libIndex, cap = 20) {
 // TMDB genre id → name. Same source (and names) as the library metadata.genres — fetched once, cached.
 let genreMapPromise = null;
 function loadGenreMap() {
-    if (!TMDB_KEY) return Promise.resolve(new Map());
     if (!genreMapPromise) {
         genreMapPromise = Promise.all(
-            ["movie", "tv"].map((kind) =>
-                fetch(`${TMDB_BASE}/genre/${kind}/list?api_key=${TMDB_KEY}&language=en-US`)
-                    .then((r) => (r.ok ? r.json() : { genres: [] }))
-                    .catch(() => ({ genres: [] })),
-            ),
+            ["movie", "tv"].map((kind) => tmdbGet(`/genre/${kind}/list`, { language: "en-US" }).catch(() => ({ genres: [] }))),
         ).then((lists) => {
             const map = new Map();
             for (const l of lists) for (const g of l.genres || []) map.set(g.id, g.name);
@@ -1055,7 +1044,7 @@ const PersonPage = () => {
             })
             .catch((err) => {
                 if (cancelled) return;
-                setError(err.message === "NO_KEY" ? "Set VITE_TMDB_API_KEY in web/.env to load person details." : "Failed to load person.");
+                setError(err.message === "NO_KEY" ? "TMDB is not set up on the server — an administrator can add the key in Settings → Metadata." : "Failed to load person.");
                 setLoading(false);
             });
         return () => {

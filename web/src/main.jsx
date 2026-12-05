@@ -9,6 +9,7 @@ import { AuthProvider } from "./Auth/AuthContext.jsx";
 import { AuthModalProvider } from "./Auth/AuthModalContext.jsx";
 import { QueryProvider } from "./Providers/QueryProvider.jsx";
 import { listenToServiceWorker } from "./Utils/push.js";
+import { initConnection } from "./Api/connection.js";
 
 // Clicking a system (push) notification while FLUX is already open: route inside the SPA —
 // no reload, so playback isn't interrupted. The bell opens the details modal for ?n=<id>.
@@ -26,14 +27,19 @@ function AppWithModal() {
     );
 }
 
-createRoot(document.getElementById("root")).render(
-    <StrictMode>
-        <QueryProvider>
-            <ThemeProvider>
-                <AuthProvider>
-                    <AppWithModal />
-                </AuthProvider>
-            </ThemeProvider>
-        </QueryProvider>
-    </StrictMode>,
-);
+// Find the backend BEFORE the first render (same origin → remembered → VITE_API_URL → page host:port), so the very
+// first API call already goes to the right place. Capped at 4 s: if nothing answers, the app still renders and
+// SetupGate shows an actionable "Cannot reach FLUX" screen with a retry button.
+Promise.race([initConnection(), new Promise((resolve) => setTimeout(resolve, 4000))]).finally(() => {
+    createRoot(document.getElementById("root")).render(
+        <StrictMode>
+            <QueryProvider>
+                <ThemeProvider>
+                    <AuthProvider>
+                        <AppWithModal />
+                    </AuthProvider>
+                </ThemeProvider>
+            </QueryProvider>
+        </StrictMode>,
+    );
+});
