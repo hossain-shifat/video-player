@@ -14,6 +14,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useOutlet } from "react-router";
+import Logo from "../Components/Layout/Logo";
 import PosterWall from "../Components/Auth/PosterWall";
 import { nudge, staggerIn } from "../Components/Auth/motion";
 
@@ -78,13 +79,12 @@ function Panel({ out, enterClass, exitClass, children }) {
     );
 }
 
-// The logo on the sign-in screens is a plain, non-clickable mark (no link, no hand cursor).
-function Brand({ className = "" }) {
+// The logo on the sign-in screens is the app's own Logo (icon + wordmark + tagline), as a plain, non-clickable mark (no link, no hand cursor).
+// size "xl" is the auth/splash size of that component; the phone poster strip is shorter, so it uses "lg".
+function Brand({ size = "xl", className = "" }) {
     return (
-        <span aria-label="FLUX" role="img" className={`inline-block cursor-default select-none ${className}`}>
-            <span className="font-ibm-plex-sans text-3xl font-black text-primary">
-                F<span className="text-2xl lowercase">LU</span>X
-            </span>
+        <span className={`inline-block cursor-default select-none ${className}`}>
+            <Logo link={false} size={size} />
         </span>
     );
 }
@@ -160,7 +160,7 @@ export default function AuthLayout() {
 
             {/* Phone: brand sits on the poster strip */}
             <div className="auth-hero pointer-events-none absolute inset-x-0 top-0 z-20 flex h-[clamp(88px,19dvh,170px)] items-center justify-center md:hidden">
-                <Brand />
+                <Brand size="lg" />
             </div>
 
             {/* Showcase copy (tablet + desktop) */}

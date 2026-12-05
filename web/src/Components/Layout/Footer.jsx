@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { Link } from "react-router";
-import Logo from "./Logo";
+import Logo, { LogoWordmark } from "./Logo";
 import tmdbLogo from "../../Assets/tmdb.svg";
 import { ExternalLink, Scale } from "lucide-react";
 import { FaGithub } from "react-icons/fa";
@@ -65,12 +65,9 @@ const Footer = ({ canManage = false }) => {
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-x-12 gap-y-12">
                     {/* Brand */}
                     <div className="lg:col-span-4 flex flex-col gap-5 min-w-0">
-                        <Logo />
-                        <p className="text-sm text-base-content/80 leading-relaxed max-w-[260px]">
-                            Self-hosted media server.
-                            <br />
-                            Your content, your network, your control.
-                        </p>
+                        {/* lg = big lockup; shows the "SELF-HOSTED MEDIA" tagline by default */}
+                        <Logo size="lg" />
+                        <p className="text-sm text-base-content/80 leading-relaxed max-w-[260px]">Your content, your network, your control.</p>
 
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                             {/* TODO: pick one real version source (web 0.0.0, server 1.0.0) */}
@@ -110,12 +107,12 @@ const Footer = ({ canManage = false }) => {
                 </div>
             </div>
 
-            {/* ── Wordmark (decorative) ── */}
-            {/* leading-[0.9] + small px: gradient box fully covers glyphs, so bg-clip-text never cuts letter tops */}
-            <div aria-hidden="true" className="select-none pointer-events-none overflow-hidden text-center px-2">
-                <span className="block font-ibm-plex-sans font-black tracking-tighter text-[clamp(5rem,26vw,18rem)] leading-[0.9] -mb-[0.1em] bg-linear-to-b from-base-content/15 to-transparent bg-clip-text text-transparent">
-                    FLUX
-                </span>
+            {/* ── Wordmark watermark (decorative) ── */}
+            {/* the real FLUX wordmark (not a font) so it always matches the logo; it fades out toward the bottom */}
+            <div aria-hidden="true" className="pointer-events-none select-none overflow-hidden px-4 sm:px-6">
+                <div className="mx-auto w-[clamp(18rem,82vw,56rem)] [mask-image:linear-gradient(to_bottom,black,transparent)]">
+                    <LogoWordmark className="block h-auto w-full" fillClass="fill-base-content/15" />
+                </div>
             </div>
 
             {/* ── Bottom bar ── */}

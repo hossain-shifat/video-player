@@ -106,6 +106,14 @@
 // lives here and is exported so DiscoverPage rows use the SAME cache as the banners.
 // Naming: Recommendations-only internals carry a `Reco` prefix (RecoHeroSlide,
 // useRecoHeroBanner …) because the Discover ones already own the plain names.
+//
+// ── BANNERS 8-11 ── prop-driven, at the END of this file (Browse-page banners)
+//   <BrowseHeroBanner items accent kicker />        Movies / Series / Anime — top of page (BrowsePage.jsx)
+//   <BrowseCollectionBanner groups accent />        Movies / Series / Anime — after "Recently added"
+//   <BrowseInsightBanner stats accent />            Movies / Series / Anime — after "Top rated"
+//   <LiveBanner channels />                         Live TV page — top (+ <LiveBannerSkeleton />)
+//   All four: no arrow buttons — mouse grab-drag / touch swipe + dots; autoplay pauses on hover.
+//   Motion matches banners 1-7 (HERO_* timings): crossfade + drift, slow image settle, staggered text, spring buttons.
 // ============================================================================
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -115,6 +123,8 @@ import { useRecommendations } from "../../Hooks/Query/useRecommendations";
 import { useCountdown } from "../Media/MediaCard";
 import { RemindMe, TrailerModal } from "./Modal";
 import { routeId } from "../../Utils/shortId.js";
+import { tmdbGet } from "../../Api/metadata";
+import { Play as PbPlay, Pause as PbPause, Plus as PbPlus, Info as PbInfo, Tv as PbTv, Radio as PbRadio } from "lucide-react";
 
 // ═════════════════════════════════════════════════════════════════════════════
 // BANNER IDS — the DOM `id` of each banner's root element (also see BANNERS.md)
@@ -134,8 +144,9 @@ export const BANNER_IDS = {
 // Used by the banners AND re-exported for DiscoverPage's rows, so the TMDB page
 // cache (`pageCache`) stays ONE cache — banners and rows never double-fetch.
 // ═════════════════════════════════════════════════════════════════════════════
-export const TMDB_KEY = import.meta.env.VITE_TMDB_API_KEY;
-const TMDB_BASE = "https://api.themoviedb.org/3";
+// TMDB is read THROUGH THE SERVER (Api/metadata.js → tmdbGet): the key is set once in the setup wizard / Settings and never reaches the browser.
+// The constant stays as an "is TMDB usable" flag for the existing checks; a server without a key simply answers 503 and the rows stay empty.
+export const TMDB_KEY = true;
 export const IMG_BASE = "https://image.tmdb.org/t/p";
 
 const UNRELEASED_STATUS = new Set(["Rumored", "Planned", "In Production", "Post Production"]);
@@ -311,13 +322,12 @@ export function fetchPage(id, page) {
 
     const def = TMDB_SECTIONS[id];
     const dateKey = def.kind === "tv" ? "first_air_date" : "primary_release_date";
-    const p = new URLSearchParams({ api_key: TMDB_KEY, language: "en-US", include_adult: "false", sort_by: "popularity.desc", page: String(page) });
+    const p = new URLSearchParams({ language: "en-US", include_adult: "false", sort_by: "popularity.desc", page: String(page) });
     p.set(`${dateKey}.gte`, addDays(today, def.from ?? 0));
     if (def.to) p.set(`${dateKey}.lte`, addDays(today, def.to));
     if (def.companies) p.set("with_companies", def.companies);
 
-    const req = fetch(`${TMDB_BASE}/discover/${def.kind}?${p}`)
-        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+    const req = tmdbGet(`/discover/${def.kind}`, Object.fromEntries(p))
         .then((d) => ({ results: d.results || [], total_pages: d.total_pages || 0 }))
         .catch(() => {
             pageCache.delete(key); // retry next time
@@ -606,7 +616,7 @@ const HERO_TEXT_EASE = "cubic-bezier(0.16, 1, 0.3, 1)"; // expo-out: fast start,
 const HERO_SPRING = "cubic-bezier(0.34, 1.4, 0.64, 1)"; // tiny overshoot, used by buttons
 const HERO_SHIFT = 35; // % a slide drifts while it fades (small drift = no gaps)
 // Landscape rectangle on every device; height capped so it never fills the screen.
-const HERO_SIZE = "w-full aspect-[16/9] sm:aspect-[2/1] lg:aspect-[2.3/1] max-h-[230px] sm:max-h-[340px] lg:max-h-[400px] 2xl:max-h-[450px]";
+export const HERO_SIZE = "w-full aspect-[16/9] sm:aspect-[2/1] lg:aspect-[2.3/1] max-h-[230px] sm:max-h-[340px] lg:max-h-[400px] 2xl:max-h-[450px]";
 
 // ── Certification lookup (TMDB) ─────────────────────────────────────────────
 // Banners must never show R / NC-17 / TV-MA titles. Metadata often has no
@@ -659,12 +669,12 @@ async function fetchCert(kind, tmdbId) {
     try {
         let c = "";
         if (kind === "movie") {
-            const j = await (await fetch(`${TMDB_BASE}/movie/${tmdbId}/release_dates?api_key=${TMDB_KEY}`)).json();
+            const j = await tmdbGet(`/movie/${tmdbId}/release_dates`);
             const us = (j.results || []).find((x) => x.iso_3166_1 === "US");
             const certs = (us?.release_dates || []).map((d) => d.certification).filter(Boolean);
             c = certs.find(isBlockedCert) || certs[0] || "";
         } else {
-            const j = await (await fetch(`${TMDB_BASE}/tv/${tmdbId}/content_ratings?api_key=${TMDB_KEY}`)).json();
+            const j = await tmdbGet(`/tv/${tmdbId}/content_ratings`);
             c = (j.results || []).find((x) => x.iso_3166_1 === "US")?.rating || "";
         }
         store[key] = { c, t: Date.now() };
@@ -1448,9 +1458,7 @@ const memoFetch = (key, path) => {
     if (!tmdbMemo.has(key))
         tmdbMemo.set(
             key,
-            fetch(`${TMDB_BASE}${path}?api_key=${TMDB_KEY}&language=en-US`)
-                .then((r) => r.json())
-                .catch(() => null),
+            tmdbGet(path, { language: "en-US" }).catch(() => null),
         );
     return tmdbMemo.get(key);
 };
@@ -3283,4 +3291,819 @@ const BANNER_REGISTRY = {
 export default function Banner({ id }) {
     const Section = BANNER_REGISTRY[id];
     return Section ? <Section /> : null;
+}
+
+
+// ═════════════════════════════════════════════════════════════════════════════
+// BROWSE-PAGE BANNERS (banners 8-11) — used by Movies / Series / Anime / Live.
+// Unlike banners 1-7 these take props (they are fed by BrowsePage / Live.jsx).
+// Navigation: NO arrow buttons. Mouse = grab + drag (the banner follows the pointer), touch = swipe, plus the dots.
+// Motion: SAME choreography + timings as banners 1-7 (HERO_* constants above): outgoing slide drifts + fades out while
+// the incoming one drifts + fades in, image settles with a slow zoom-out, text rises in staggered, buttons spring.
+// Internals carry a `Pb` / `pb` prefix so they never clash with the names above.
+// ═════════════════════════════════════════════════════════════════════════════
+export const PB_ACCENTS = {
+    primary: { text: "text-primary", bg: "bg-primary", pill: "bg-primary" },
+    accent: { text: "text-accent", bg: "bg-accent", pill: "bg-accent" },
+    secondary: { text: "text-secondary", bg: "bg-secondary", pill: "bg-secondary" },
+};
+
+// Normalise a library item for banner use. Backdrop is optional — banners fall back to the poster.
+export function pbInfo(item) {
+    const m = item?.metadata ?? {};
+    return {
+        id: item?.id,
+        title: m.title || item?.title || item?.name || "Unknown",
+        year: m.year ?? item?.year ?? null,
+        rating: m.rating ?? item?.rating ?? null,
+        poster: m.poster ?? item?.poster ?? null,
+        backdrop: m.backdrop ?? m.backdropUrl ?? item?.backdrop ?? null,
+        overview: m.overview ?? "",
+        genres: m.genres ?? [],
+        isMovie: item?.type === "movie" || item?.parsed?.type === "movie",
+    };
+}
+
+const PB_CSS = `
+@keyframes pbIn{from{opacity:0;transform:translate3d(calc(var(--pb-dir,1)*${HERO_SHIFT}%),0,0)}to{opacity:1;transform:none}}
+@keyframes pbOut{from{opacity:1;transform:translate3d(var(--pb-from,0px),0,0)}to{opacity:0;transform:translate3d(calc(var(--pb-dir,1)*${-HERO_SHIFT}%),0,0)}}
+@keyframes pbZoom{from{transform:scale(1.1)}to{transform:scale(1)}}
+@keyframes pbRise{from{opacity:0;transform:translate3d(0,22px,0)}to{opacity:1;transform:none}}
+@keyframes pbFadeOut{from{opacity:1}to{opacity:0}}
+@keyframes pbFill{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes pbRing{from{stroke-dashoffset:132}to{stroke-dashoffset:0}}
+.pb-in{animation:pbIn ${HERO_SLIDE_MS}ms ${HERO_EASE} both;will-change:transform,opacity}
+.pb-out{animation:pbOut ${HERO_SLIDE_MS}ms ${HERO_EASE} both;pointer-events:none;will-change:transform,opacity}
+.pb-zoom{animation:pbZoom ${HERO_ZOOM_MS}ms ${HERO_EASE} both;will-change:transform}
+.pb-rise{animation:pbRise ${HERO_TEXT_MS}ms ${HERO_TEXT_EASE} both}
+.pb-tout{animation:pbFadeOut 280ms ease both;pointer-events:none}
+.pb-follow{backface-visibility:hidden}
+.pb-spring{transition:transform 380ms ${HERO_SPRING},background-color 200ms ease,opacity 200ms ease}
+.pb-spring:hover{transform:scale(1.05)}.pb-spring:active{transform:scale(.96)}
+@media (prefers-reduced-motion:reduce){.pb-in,.pb-out,.pb-zoom,.pb-rise,.pb-tout{animation-duration:.01ms!important;animation-delay:0ms!important}.pb-spring{transition:none}}
+`;
+
+function usePbReducedMotion() {
+    const [r, setR] = useState(() => (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) || false);
+    useEffect(() => {
+        const mq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+        if (!mq) return;
+        const on = () => setR(mq.matches);
+        mq.addEventListener("change", on);
+        return () => mq.removeEventListener("change", on);
+    }, []);
+    return r;
+}
+
+// Slide index + direction + the PREVIOUS index kept alive while it animates out (so old and new slides crossfade).
+function usePbSlides(count) {
+    const [i, setI] = useState(0);
+    const [dir, setDir] = useState(1);
+    const idx = count ? i % count : 0;
+    const [trail, setTrail] = useState({ cur: idx, prev: null });
+    if (trail.cur !== idx) setTrail({ cur: idx, prev: trail.cur });
+    useEffect(() => {
+        if (trail.prev === null) return;
+        const t = setTimeout(() => setTrail((s) => ({ ...s, prev: null })), HERO_SLIDE_MS + 60);
+        return () => clearTimeout(t);
+    }, [trail.prev, trail.cur]);
+    const go = (k) => {
+        if (!count) return;
+        const next = ((k % count) + count) % count;
+        if (next === idx) return;
+        setDir(next > idx ? 1 : -1);
+        setI(next);
+    };
+    return { idx, prev: trail.prev !== null && trail.prev !== idx && trail.prev < count ? trail.prev : null, dir, go, next: () => go(idx + 1), prevSlide: () => go(idx - 1) };
+}
+
+// Mouse: grab and drag (banner follows the pointer). Touch: swipe. touch-action:pan-y keeps vertical page scroll working.
+// SMOOTHNESS: the drag offset is written to a CSS variable (--pb-dx) on the banner, at most once per animation frame — the banner is NOT
+// re-rendered while the finger/mouse moves (it used to re-render on every pointer event). On release:
+//   • not far enough → the layers glide back (transition on),
+//   • far enough → the layers snap to 0 with the transition OFF for two frames while the outgoing slide's animation starts from the
+//     released position (--pb-from) — so the picture continues from where it was dropped instead of jumping.
+function usePbSwipe(onPrev, onNext, enabled = true) {
+    const st = useRef({ id: null, x: 0, y: 0, dx: 0, captured: false });
+    const moved = useRef(false);
+    const raf = useRef(0);
+    const rel = useRef({ at: 0, dx: 0 });
+    const [dragging, setDragging] = useState(false);
+    useEffect(() => () => cancelAnimationFrame(raf.current), []);
+    if (!enabled) return { bind: {}, dragging: false, dx: 0, from: () => 0 };
+    const setVar = (el, v) => el.style.setProperty("--pb-dx", `${v}px`);
+    const end = (e) => {
+        const s = st.current;
+        if (s.id !== e.pointerId) return;
+        s.id = null;
+        cancelAnimationFrame(raf.current);
+        const el = e.currentTarget;
+        const go = s.captured && Math.abs(s.dx) > Math.min(80, el.clientWidth * 0.12);
+        setVar(el, 0);
+        if (go) {
+            rel.current = { at: Date.now(), dx: s.dx * 0.45 };
+            (s.dx < 0 ? onNext : onPrev)();
+            requestAnimationFrame(() => requestAnimationFrame(() => setDragging(false))); // keep transition off until the new slide is painted
+        } else {
+            setDragging(false);
+        }
+    };
+    const bind = {
+        onPointerDown: (e) => {
+            if (e.pointerType === "mouse" && e.button !== 0) return;
+            st.current = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, captured: false };
+            moved.current = false;
+        },
+        onPointerMove: (e) => {
+            const s = st.current;
+            if (s.id !== e.pointerId) return;
+            s.dx = e.clientX - s.x;
+            const dy = e.clientY - s.y;
+            const el = e.currentTarget;
+            if (!s.captured && Math.abs(s.dx) > 8 && Math.abs(s.dx) > Math.abs(dy)) {
+                s.captured = true;
+                try {
+                    el.setPointerCapture(e.pointerId);
+                } catch {
+                    /* pointer already gone */
+                }
+                setDragging(true);
+            }
+            if (s.captured) {
+                moved.current = true;
+                cancelAnimationFrame(raf.current);
+                raf.current = requestAnimationFrame(() => setVar(el, s.dx * 0.45)); // rubber-band follow, no re-render
+            }
+        },
+        onPointerUp: end,
+        onPointerCancel: end,
+        onClickCapture: (e) => {
+            if (moved.current) {
+                e.preventDefault();
+                e.stopPropagation();
+                moved.current = false;
+            }
+        },
+        onDragStart: (e) => e.preventDefault(),
+        style: { touchAction: "pan-y" },
+    };
+    // px the outgoing slide should start from (only right after a swipe release; autoplay / dots start from 0)
+    const from = () => (Date.now() - rel.current.at < 150 ? rel.current.dx : 0); // read in the same tick as the release; later (dots / autoplay) → 0
+    return { bind, dragging, dx: 0, from };
+}
+
+const pbGrab = (dragging) => `select-none ${dragging ? "cursor-grabbing" : "cursor-grab"}`;
+// Browse banners: the whole banner is clickable, so the idle cursor is a pointer (grabbing only while a drag is in progress).
+const pbPointer = (dragging) => `select-none ${dragging ? "cursor-grabbing" : "cursor-pointer"}`;
+// Click anywhere on the banner (not on its own links / buttons) → go to `to`. A drag never reaches this (usePbSwipe swallows it).
+const pbBannerClick = (navigate, to) => (e) => {
+    if (!to || e.target.closest("a,button")) return;
+    navigate(to);
+};
+// layers that follow the drag: offset comes from the --pb-dx variable (set by usePbSwipe); k = how far this layer follows
+const pbFollow = (dragging, _dx, k = 1) => ({ transform: `translate3d(calc(var(--pb-dx, 0px) * ${k}), 0, 0)`, transition: dragging ? "none" : `transform 600ms ${HERO_TEXT_EASE}`, willChange: dragging ? "transform" : "auto" });
+
+// One staggered text row. n = position in the stagger; anim=false renders it static (used for the outgoing copy).
+function PbRise({ n = 0, anim = true, className = "", style, children }) {
+    if (!anim) return <div className={className} style={style}>{children}</div>;
+    return (
+        <div className={`pb-rise ${className}`} style={{ ...style, animationDelay: `${HERO_TEXT_DELAY_MS + n * HERO_STAGGER_MS}ms` }}>
+            {children}
+        </div>
+    );
+}
+
+// Backdrop with graceful fallback: real backdrop → full-bleed; poster only → blurred bg. zoom = slow settle on arrival.
+function PbArt({ info, zoom = false }) {
+    const src = info.backdrop || info.poster;
+    if (!src) return <div className="absolute inset-0 bg-base-300" />;
+    return <img src={src} alt="" draggable={false} className={`absolute inset-0 w-full h-full object-cover ${info.backdrop ? "" : "scale-125 blur-2xl"} ${zoom && info.backdrop ? "pb-zoom" : ""}`} />;
+}
+
+// Dots + counter. No arrows.
+function PbDots({ count, index, onChange, accent, label = "Page", light = false }) {
+    const a = PB_ACCENTS[accent] ?? PB_ACCENTS.primary;
+    return (
+        <div className="flex items-center gap-1.5 flex-wrap">
+            {Array.from({ length: count }).map((_, k) => (
+                <button key={k} type="button" aria-label={`${label} ${k + 1} of ${count}`} aria-current={k === index} onClick={() => onChange(k)} className="py-2 px-0.5 cursor-pointer">
+                    <span className={`block h-1.5 rounded-full transition-all duration-500 ${k === index ? `w-6 ${light ? "bg-white" : a.bg}` : `w-1.5 ${light ? "bg-white/40 hover:bg-white/70" : "bg-base-content/20 hover:bg-base-content/50"}`}`} />
+                </button>
+            ))}
+            <span className={`ml-1 text-[11px] font-mono tabular-nums ${light ? "text-white/70" : "text-base-content/50"}`}>
+                {String(index + 1).padStart(2, "0")} / {String(count).padStart(2, "0")}
+            </span>
+        </div>
+    );
+}
+
+const PbPill = ({ children, dot = "bg-primary" }) => (
+    <span className="self-start inline-flex items-center gap-2 rounded-full bg-black/35 text-white text-[9px] sm:text-[11px] font-semibold uppercase tracking-wider px-2 sm:px-3 py-0.5 sm:py-1.5">
+        <span className={`size-1.5 rounded-full ${dot}`} />
+        {children}
+    </span>
+);
+
+// Counts a number up (ease-out) when it changes; non-numeric values show as they are.
+function usePbCount(target, ms = 900) {
+    const reduced = usePbReducedMotion();
+    const n = Number(target);
+    const numeric = Number.isFinite(n) && String(target).trim() !== "" && /^\d+$/.test(String(target));
+    const [v, setV] = useState(0);
+    useEffect(() => {
+        if (!numeric || reduced) return;
+        let raf;
+        let t0;
+        const step = (t) => {
+            t0 ??= t;
+            const p = Math.min(1, (t - t0) / ms);
+            setV(Math.round(n * (1 - Math.pow(1 - p, 3))));
+            if (p < 1) raf = requestAnimationFrame(step);
+        };
+        raf = requestAnimationFrame(step);
+        return () => cancelAnimationFrame(raf);
+    }, [n, numeric, reduced, ms]);
+    return numeric && !reduced ? v : target;
+}
+
+// ─── BANNER 8 · Browse hero — full-bleed featured carousel ───────────────────
+export function BrowseHeroBanner({ items, accent = "primary", kicker = "Featured", autoplayMs = 7000 }) {
+    const navigate = useNavigate();
+    const list = (items ?? []).slice(0, 12);
+    const n = list.length;
+    const { idx, prev, dir, go, next, prevSlide } = usePbSlides(n);
+    const [playing, setPlaying] = useState(true);
+    const [hover, setHover] = useState(false);
+    const reduced = usePbReducedMotion();
+    const a = PB_ACCENTS[accent] ?? PB_ACCENTS.primary;
+    const running = playing && !hover && !reduced && n > 1;
+    const { bind, dragging, dx, from } = usePbSwipe(prevSlide, next, n > 1);
+
+    useEffect(() => {
+        if (!running) return;
+        const t = setTimeout(next, autoplayMs);
+        return () => clearTimeout(t);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [idx, running, n, autoplayMs]);
+
+    if (!n) return null;
+    const cur = pbInfo(list[idx]);
+    const nxt = pbInfo(list[(idx + 1) % n]);
+
+    const art = (i, zoom) => {
+        const c = pbInfo(list[i]);
+        return (
+            <>
+                <PbArt info={c} zoom={zoom} />
+                {!c.backdrop && c.poster && <img src={c.poster} alt="" draggable={false} className="hidden md:block absolute right-[8%] lg:right-24 top-1/2 -translate-y-1/2 h-[78%] aspect-2/3 object-cover rounded-xl shadow-2xl ring-1 ring-white/20" />}
+            </>
+        );
+    };
+    const body = (i, anim) => {
+        const c = pbInfo(list[i]);
+        const detail = `/media/${routeId(c.id)}`;
+        const playTo = c.isMovie ? `/player/${routeId(c.id)}` : detail;
+        return (
+            <div className="flex flex-col gap-1.5 sm:gap-3">
+                <PbRise n={0} anim={anim} className="self-start">
+                    <PbPill dot={a.pill}>{kicker}</PbPill>
+                </PbRise>
+                <PbRise n={1} anim={anim}>
+                    <h2 className="text-base sm:text-3xl lg:text-4xl font-bold leading-tight text-white drop-shadow line-clamp-1 sm:line-clamp-2 wrap-break-word">{c.title}</h2>
+                </PbRise>
+                <PbRise n={2} anim={anim}>
+                    <div className="flex flex-wrap items-center gap-x-2.5 sm:gap-x-3 gap-y-0.5 text-[11px] sm:text-sm font-medium text-white/90">
+                        {c.rating != null && <span className="font-bold text-warning">★ {Number(c.rating).toFixed(1)}</span>}
+                        {c.year && <span>{c.year}</span>}
+                        {c.genres.slice(0, 3).map((g) => (
+                            <span key={g}>{g}</span>
+                        ))}
+                    </div>
+                </PbRise>
+                {c.overview && (
+                    <PbRise n={3} anim={anim}>
+                        <p className="hidden sm:block text-sm text-white/90 max-w-xl line-clamp-2 lg:line-clamp-3">{c.overview}</p>
+                    </PbRise>
+                )}
+                <PbRise n={4} anim={anim}>
+                    <div className="flex flex-wrap items-center gap-2 sm:gap-3 pt-0.5 sm:pt-1">
+                        <Link to={playTo} draggable={false} className="pb-spring h-8 sm:h-10 px-3.5 sm:px-5 rounded-md bg-white text-black font-semibold text-[11px] sm:text-sm inline-flex items-center gap-1.5 sm:gap-2 no-underline hover:bg-white/85">
+                            <PbPlay size={14} fill="currentColor" /> Play
+                        </Link>
+                        <Link to={detail} draggable={false} className="pb-spring h-8 sm:h-10 px-3 sm:px-5 rounded-md bg-white/20 hover:bg-white/30 text-white font-semibold text-[11px] sm:text-sm inline-flex items-center gap-1.5 sm:gap-2 no-underline">
+                            <PbInfo size={14} /> More info
+                        </Link>
+                        <Link to={detail} draggable={false} aria-label="Open details" className="pb-spring size-8 sm:size-10 rounded-md bg-white/20 hover:bg-white/30 text-white inline-flex items-center justify-center no-underline">
+                            <PbPlus size={16} />
+                        </Link>
+                    </div>
+                </PbRise>
+            </div>
+        );
+    };
+
+    return (
+        <section aria-roledescription="carousel" aria-label={kicker} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} {...bind} onClick={pbBannerClick(navigate, `/media/${routeId(cur.id)}`)} className={`relative overflow-hidden ${HERO_SIZE} rounded-xl sm:rounded-2xl bg-base-200 ${pbPointer(dragging)}`} style={{ ...bind.style, "--pb-dir": dir }}>
+            <style>{PB_CSS}</style>
+            <div className="pb-follow absolute inset-0" style={pbFollow(dragging, dx)}>
+                {prev !== null && (
+                    <div key={`pa${prev}`} className="pb-out absolute inset-0" style={{ "--pb-from": `${from()}px` }}>
+                        {art(prev, false)}
+                    </div>
+                )}
+                <div key={`ca${idx}`} className="pb-in absolute inset-0">
+                    {art(idx, true)}
+                </div>
+            </div>
+            <div className="absolute inset-0 bg-linear-to-t from-base-100 via-transparent to-transparent" />
+            <div className="absolute inset-0 bg-linear-to-r from-base-100/95 via-base-100/60 to-transparent" />
+
+            <div className="pb-follow absolute inset-x-0 bottom-0 z-10 px-3.5 sm:px-8 lg:px-10 pb-8 sm:pb-14 max-w-2xl" style={pbFollow(dragging, dx, 0.35)}>
+                <div className="relative">
+                    {prev !== null && (
+                        <div key={`pt${prev}`} aria-hidden="true" className="pb-tout absolute inset-x-0 bottom-0" style={{ transform: `translate3d(${from() * 0.35}px,0,0)` }}>
+                            {body(prev, false)}
+                        </div>
+                    )}
+                    <div key={`ct${idx}`}>{body(idx, true)}</div>
+                </div>
+            </div>
+
+            {/* Pagination — pause · progress pills · counter (drag or swipe to change) */}
+            <div className="absolute z-10 left-3.5 sm:left-8 lg:left-10 right-3.5 bottom-0.5 sm:bottom-3 flex items-center gap-1.5 flex-wrap max-w-[calc(100%-1.75rem)] md:max-w-[60%]">
+                <button type="button" aria-label={playing ? "Pause slideshow" : "Play slideshow"} onClick={() => setPlaying((v) => !v)} className="pb-spring size-6 sm:size-8 rounded-full bg-white/20 hover:bg-white/35 text-white flex items-center justify-center cursor-pointer mr-1">
+                    {playing ? <PbPause size={13} fill="currentColor" /> : <PbPlay size={13} fill="currentColor" />}
+                </button>
+                {list.map((_, k) => (
+                    <button key={k} type="button" aria-label={`Slide ${k + 1} of ${n}`} aria-current={k === idx} onClick={() => go(k)} className="py-2 cursor-pointer">
+                        <span className={`relative block h-1.75 rounded-full overflow-hidden transition-all duration-500 ${k === idx ? "w-8 sm:w-9 bg-white/35" : "w-1.75 bg-white/35 hover:bg-white/60"}`}>
+                            {k === idx && <span key={idx} className="absolute inset-0 bg-white origin-left" style={{ animation: running ? `pbFill ${autoplayMs}ms linear forwards` : "none" }} />}
+                        </span>
+                    </button>
+                ))}
+                <span className="ml-1 text-[11px] font-mono tabular-nums text-white/75">
+                    {String(idx + 1).padStart(2, "0")} / {String(n).padStart(2, "0")}
+                </span>
+            </div>
+
+            {n > 1 && (
+                <button type="button" onClick={next} aria-label={`Next: ${nxt.title}`} className="pb-spring hidden md:flex absolute z-10 right-5 lg:right-6 bottom-4 items-center gap-3 rounded-xl bg-black/65 hover:bg-black/80 pl-2.5 pr-4 py-2.5 cursor-pointer text-left">
+                    <span className="relative size-12 shrink-0">
+                        <svg viewBox="0 0 48 48" className="absolute inset-0 -rotate-90" aria-hidden="true">
+                            <circle cx="24" cy="24" r="21" fill="none" stroke="rgba(255,255,255,.25)" strokeWidth="3" />
+                            <circle key={idx} cx="24" cy="24" r="21" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeDasharray="132" strokeDashoffset="132" style={running ? { animation: `pbRing ${autoplayMs}ms linear forwards` } : undefined} />
+                        </svg>
+                        {(nxt.poster || nxt.backdrop) && <img key={`n${idx}`} src={nxt.poster || nxt.backdrop} alt="" draggable={false} className="pb-rise absolute inset-1.5 size-9 rounded-full object-cover" />}
+                    </span>
+                    <span className="min-w-0 max-w-40">
+                        <span className="block text-[10px] font-semibold uppercase tracking-[0.12em] text-white/60">Next</span>
+                        <span key={`nt${idx}`} className="pb-rise block text-[13px] font-bold text-white truncate">
+                            {nxt.title}
+                        </span>
+                    </span>
+                </button>
+            )}
+        </section>
+    );
+}
+
+// Autoplay for the browse banners: advances every `ms`, pauses while a MOUSE hovers the banner (touch never pauses it), and is off for
+// reduced-motion users or a single slide. Returns the hover handlers to spread on the banner root.
+function usePbAutoplay(count, idx, next, ms) {
+    const [hover, setHover] = useState(false);
+    const reduced = usePbReducedMotion();
+    const running = !hover && !reduced && count > 1;
+    useEffect(() => {
+        if (!running) return;
+        const t = setTimeout(next, ms);
+        return () => clearTimeout(t);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [idx, running, count, ms]);
+    return {
+        onPointerEnter: (e) => e.pointerType === "mouse" && setHover(true),
+        onPointerLeave: (e) => e.pointerType === "mouse" && setHover(false),
+    };
+}
+
+// ─── BANNER 9 · Browse collection — one genre at a time, poster fan ──────────
+// groups: [{ name, items }]
+// Layout: two fixed zones that can never overlap — text (left, bottom-aligned) and the poster fan (right, md and up).
+// The fan is sized from the banner HEIGHT (not fixed px) so it scales with every breakpoint; below md it is hidden and
+// the lead poster becomes the background. Click anywhere on the banner → the collection page.
+const PB_FAN_MAX = 5; // up to five posters (three to five when the collection has them)
+const PB_FAN_TILT = [-8, -4, 0, 4, 8]; // deg per poster
+const PB_FAN_LIFT = [4, 1, -2, 1, 4]; // % of poster height
+const PB_FAN_POSTER_W = (2 / 3) * 0.88; // poster width as a fraction of the fan height (poster = 88% tall, 2:3)
+const PB_FAN_STEP = PB_FAN_POSTER_W * 0.4; // each next poster sits this far to the right (fraction of fan height)
+
+// Poster fan. Hover handling is split in two on purpose so it feels stable:
+//   • HIT STRIPS (never move): one link per poster, each covering only the part of the fan that poster owns.
+//   • VISUAL POSTERS (never take the pointer): they animate to the active strip.
+// So growing / shifting a poster can never steal the pointer from its neighbour, and a short hover-intent delay stops the
+// fan from flickering while the mouse sweeps across it. The active poster comes forward, straightens and grows; the others
+// slide apart and dim a little so the active one is almost fully visible. Click a strip → that title's details page.
+const PB_FAN_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
+function PbFan({ posters, anim }) {
+    const [active, setActive] = useState(null);
+    const timer = useRef(0);
+    const last = useRef(0);
+    useEffect(() => () => clearTimeout(timer.current), []);
+    const n = posters.length;
+    if (!n) return null;
+    const widthRatio = PB_FAN_POSTER_W + PB_FAN_STEP * (n - 1); // fan width / fan height
+    const pct = (v) => `${(v / widthRatio) * 100}%`;
+    const activate = (k, delay) => {
+        clearTimeout(timer.current);
+        timer.current = setTimeout(() => {
+            last.current = k;
+            setActive(k);
+        }, delay);
+    };
+    const release = () => {
+        clearTimeout(timer.current);
+        timer.current = setTimeout(() => setActive(null), 160);
+    };
+    const shown = posters[active ?? last.current] ?? posters[0];
+
+    return (
+        <div className="pointer-events-auto relative h-[62%] max-w-full" style={{ aspectRatio: `${widthRatio} / 1` }} onMouseLeave={release}>
+            {/* visual layer */}
+            {posters.map((p, k) => {
+                const on = active === k;
+                const dim = active != null && !on;
+                const push = active == null || on ? 0 : k < active ? -32 : 32; // % of poster width
+                const transform = on ? "translateX(0%) translateY(-6%) rotate(0deg) scale(1.1)" : `translateX(${push}%) translateY(${PB_FAN_LIFT[k]}%) rotate(${PB_FAN_TILT[k]}deg) scale(1)`;
+                return (
+                    <PbRise key={p.id ?? k} n={k + 1} anim={anim} className="pointer-events-none absolute inset-y-0 flex items-center" style={{ left: pct(k * PB_FAN_STEP), width: pct(PB_FAN_POSTER_W), zIndex: on ? 30 : k }}>
+                        <div className={`w-full aspect-2/3 rounded-lg ring-1 motion-reduce:transition-none ${on ? "ring-white/70 shadow-[0_18px_40px_rgba(0,0,0,.55)]" : "ring-white/20 shadow-xl"}`} style={{ transform, opacity: dim ? 0.7 : 1, transition: `transform 520ms ${PB_FAN_EASE}, opacity 320ms ease, box-shadow 320ms ease`, willChange: "transform" }}>
+                            <img src={p.poster || p.backdrop} alt="" draggable={false} className="h-full w-full rounded-lg object-cover" />
+                        </div>
+                    </PbRise>
+                );
+            })}
+
+            {/* hit layer — fixed, non-overlapping strips */}
+            {posters.map((p, k) => (
+                <Link
+                    key={`h${p.id ?? k}`}
+                    to={`/media/${routeId(p.id)}`}
+                    draggable={false}
+                    aria-label={p.title}
+                    onMouseEnter={() => activate(k, active == null ? 90 : 40)}
+                    onFocus={() => activate(k, 0)}
+                    onBlur={release}
+                    className="pointer-events-auto absolute inset-y-0 z-40 cursor-pointer rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                    style={{ left: pct(k * PB_FAN_STEP), width: pct(k < n - 1 ? PB_FAN_STEP : PB_FAN_POSTER_W) }}
+                />
+            ))}
+
+            {/* caption */}
+            <div className={`pointer-events-none absolute left-1/2 top-full z-40 mt-3 w-[130%] -translate-x-1/2 text-center transition-opacity duration-300 ${active == null ? "opacity-0" : "opacity-100"}`} aria-hidden="true">
+                <p className="truncate text-xs font-semibold text-white drop-shadow">{shown.title}</p>
+                {shown.year && <p className="text-[10px] font-medium text-white/70">{shown.year}</p>}
+            </div>
+        </div>
+    );
+}
+
+export function BrowseCollectionBanner({ groups, accent = "primary", label = "Collection", unit = "titles", autoplayMs = 7000 }) {
+    const navigate = useNavigate();
+    const list = (groups ?? []).slice(0, 12);
+    const { idx, prev, dir, go, next, prevSlide } = usePbSlides(list.length);
+    const hoverBind = usePbAutoplay(list.length, idx, next, autoplayMs);
+    const { bind, dragging, dx, from } = usePbSwipe(prevSlide, next, list.length > 1);
+    const a = PB_ACCENTS[accent] ?? PB_ACCENTS.primary;
+    if (!list.length) return null;
+
+    // Background artwork per slide. No title may appear as the background of two slides of this banner: slides are filled in
+    // order and each takes its best-rated title that no earlier slide has used (none left → plain background, never a repeat).
+    const leads = (() => {
+        const used = new Set();
+        return list.map((g) => {
+            const pick = g.items.map(pbInfo).find((x) => (x.poster || x.backdrop) && !used.has(x.id));
+            if (pick) used.add(pick.id);
+            return pick ?? { poster: null, backdrop: null };
+        });
+    })();
+    const lead = (i) => leads[i];
+    const body = (i, anim) => {
+        const g = list[i];
+        const rated = g.items.map((x) => pbInfo(x).rating).filter((r) => r != null);
+        const avg = rated.length ? rated.reduce((s, r) => s + Number(r), 0) / rated.length : null;
+        return (
+            <div className="flex flex-col items-start gap-1.5 sm:gap-3">
+                <PbRise n={0} anim={anim} className="self-start">
+                    <PbPill dot={a.pill}>{label}</PbPill>
+                </PbRise>
+                <PbRise n={1} anim={anim} className="max-w-full">
+                    <h2 className="text-lg sm:text-3xl lg:text-4xl xl:text-5xl font-bold leading-tight text-white drop-shadow line-clamp-1 sm:line-clamp-2 wrap-break-word">{g.name}</h2>
+                </PbRise>
+                <PbRise n={2} anim={anim}>
+                    <div className="flex flex-wrap items-center gap-x-3 text-[11px] sm:text-sm font-medium text-white/90">
+                        {avg != null && <span className="font-bold text-warning">★ {avg.toFixed(1)}</span>}
+                        <span>
+                            {g.items.length} {unit}
+                        </span>
+                    </div>
+                </PbRise>
+                <PbRise n={3} anim={anim} className="pt-1">
+                    <Link to={`/category/${encodeURIComponent(g.name)}`} draggable={false} className="pb-spring h-8 sm:h-10 px-4 sm:px-6 rounded-md bg-white text-black font-semibold text-[11px] sm:text-sm inline-flex items-center no-underline cursor-pointer hover:bg-white/85">
+                        View collection
+                    </Link>
+                </PbRise>
+            </div>
+        );
+    };
+
+    // posters for slide i (up to PB_FAN_MAX with artwork)
+    const fanPosters = (i) =>
+        list[i].items
+            .map(pbInfo)
+            .filter((x) => x.poster || x.backdrop)
+            .slice(0, PB_FAN_MAX);
+
+    return (
+        <section aria-label={`${label}s`} {...bind} {...hoverBind} onClick={pbBannerClick(navigate, `/category/${encodeURIComponent(list[idx].name)}`)} className={`relative overflow-hidden ${HERO_SIZE} rounded-xl sm:rounded-2xl bg-base-200 ${pbPointer(dragging)}`} style={{ ...bind.style, "--pb-dir": dir }}>
+            <style>{PB_CSS}</style>
+            <div className="pb-follow absolute inset-0" style={pbFollow(dragging, dx)}>
+                {prev !== null && (
+                    <div key={`pa${prev}`} className="pb-out absolute inset-0" style={{ "--pb-from": `${from()}px` }}>
+                        <PbArt info={lead(prev)} />
+                    </div>
+                )}
+                <div key={`ca${idx}`} className="pb-in absolute inset-0">
+                    <PbArt info={lead(idx)} zoom />
+                </div>
+            </div>
+            <div className="absolute inset-0 bg-linear-to-t from-base-100 via-transparent to-transparent" />
+            <div className="absolute inset-0 bg-linear-to-r from-base-100/95 via-base-100/65 to-transparent" />
+
+            {/* Text zone — left; on md+ it stops where the fan zone begins, so the two can never collide */}
+            <div className="pb-follow absolute inset-y-0 left-0 right-0 md:right-[40%] lg:right-[38%] z-10 flex flex-col justify-end px-3.5 sm:px-8 lg:px-10 pb-9 sm:pb-14" style={pbFollow(dragging, dx, 0.35)}>
+                <div className="relative min-w-0">
+                    {prev !== null && (
+                        <div key={`pt${prev}`} aria-hidden="true" className="pb-tout absolute inset-x-0 bottom-0" style={{ transform: `translate3d(${from() * 0.35}px,0,0)` }}>
+                            {body(prev, false)}
+                        </div>
+                    )}
+                    <div key={`ct${idx}`}>{body(idx, true)}</div>
+                </div>
+            </div>
+
+            {/* Fan zone — right, md+ only; centred vertically, sized from the banner height */}
+            <div className="hidden md:flex absolute inset-y-0 right-0 w-[40%] lg:w-[38%] z-10 items-center justify-center px-4 pb-6 pointer-events-none" aria-hidden="true" style={pbFollow(dragging, dx, -0.5)}>
+                <div key={`cf${idx}`} className="flex h-full w-full items-center justify-center">
+                    <PbFan posters={fanPosters(idx)} anim />
+                </div>
+            </div>
+
+            <div className="absolute z-10 left-3.5 sm:left-8 lg:left-10 right-3.5 bottom-0.5 sm:bottom-3">
+                <PbDots count={list.length} index={idx} onChange={go} accent={accent} label="Collection" light />
+            </div>
+        </section>
+    );
+}
+
+// ─── BANNER 10 · Browse insight — big number, library facts ──────────────────
+// stats: [{ num, unit, title, sub, cta?, to?, onAction?, art? }]
+// Layout (all sizes): the artwork is one SHARP full-banner image (no blur) that fades out toward the left; the number, text and
+// button sit on top of the faded part, all left-aligned in one column (number + unit, then pill, title, text, button). Wide (backdrop) artwork is used when the library has it, the poster otherwise.
+// Pagination is a row of thin segments that always fits the text column (a counter shows from sm up).
+// Click anywhere on the banner (outside its own buttons) → the same action as its button.
+// The artwork fills the whole banner as a SHARP image (no blur), strongest on the right and dissolving toward the left,
+// so the picture itself appears to spread across the banner behind the text.
+const PB_ART_MASK = "linear-gradient(to left, #000 30%, rgba(0,0,0,.85) 50%, rgba(0,0,0,.4) 75%, transparent 100%)";
+const pbMask = (m) => ({ WebkitMaskImage: m, maskImage: m });
+
+export function BrowseInsightBanner({ stats, accent = "primary", autoplayMs = 6500 }) {
+    const navigate = useNavigate();
+    const list = (stats ?? []).slice(0, 12);
+    const { idx, prev, dir, go, next, prevSlide } = usePbSlides(list.length);
+    const hoverBind = usePbAutoplay(list.length, idx, next, autoplayMs);
+    const { bind, dragging, dx, from } = usePbSwipe(prevSlide, next, list.length > 1);
+    const a = PB_ACCENTS[accent] ?? PB_ACCENTS.primary;
+    const s = list[idx] ?? {};
+    const shown = usePbCount(s.num);
+    if (!list.length) return null;
+    const btn = "pb-spring h-8 sm:h-10 px-3.5 sm:px-5 rounded-md bg-white text-black font-semibold text-[11px] sm:text-sm inline-flex items-center no-underline cursor-pointer hover:bg-white/85";
+
+    return (
+        <section
+            aria-label="Library insights"
+            {...bind}
+            {...hoverBind}
+            onClick={(e) => {
+                if (e.target.closest("a,button")) return;
+                if (s.to) navigate(s.to);
+                else s.onAction?.();
+            }}
+            className={`relative flex overflow-hidden ${HERO_SIZE} rounded-xl sm:rounded-2xl bg-base-200 ${pbPointer(dragging)}`}
+            style={{ ...bind.style, "--pb-dir": dir }}>
+            <style>{PB_CSS}</style>
+
+            {/* Artwork — one sharp image across the banner, dissolving toward the left */}
+            <div className="pb-follow pointer-events-none absolute inset-0 overflow-hidden" style={pbFollow(dragging, dx, 0.6)} aria-hidden="true">
+                <div className="absolute inset-0" style={pbMask(PB_ART_MASK)}>
+                    {prev !== null && list[prev]?.art && <img key={`pa${prev}`} src={list[prev].art} alt="" draggable={false} className="pb-out absolute inset-0 size-full object-cover object-[center_20%]" style={{ "--pb-from": `${from() * 0.6}px` }} />}
+                    {s.art && <img key={`ca${idx}`} src={s.art} alt="" draggable={false} decoding="async" className="pb-in absolute inset-0 size-full object-cover object-[center_20%]" />}
+                </div>
+            </div>
+
+            {/* Number + text */}
+            <div className="relative z-10 flex min-w-0 flex-1 flex-col items-start justify-center gap-1.5 pb-8 pl-3.5 pr-1 pt-3 sm:gap-3 sm:px-8 sm:py-6 sm:pb-12 lg:px-10">
+                <div key={`num-${idx}`} className="flex shrink-0 items-baseline gap-2 sm:gap-3">
+                    <PbRise n={0}>
+                        <span className="block text-4xl font-extrabold leading-[0.85] tracking-tighter text-base-content tabular-nums sm:text-5xl lg:text-6xl xl:text-7xl">{shown}</span>
+                    </PbRise>
+                    <PbRise n={1}>
+                        <span className={`block text-[10px] font-bold uppercase tracking-[0.16em] sm:text-sm ${a.text}`}>{s.unit}</span>
+                    </PbRise>
+                </div>
+
+                <div key={`txt-${idx}`} className="flex min-w-0 max-w-lg flex-col items-start gap-1.5 sm:gap-2.5">
+                    <PbRise n={1} className="hidden sm:block">
+                        <span className="inline-flex items-center gap-2 rounded-full bg-base-300 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-base-content/80">
+                            <span className={`size-1.5 rounded-full ${a.pill}`} />
+                            Library insight
+                        </span>
+                    </PbRise>
+                    <PbRise n={2} className="max-w-full">
+                        <h3 className="line-clamp-2 text-[15px] font-bold leading-tight text-base-content wrap-break-word sm:text-2xl lg:text-3xl">{s.title}</h3>
+                    </PbRise>
+                    {s.sub && (
+                        <PbRise n={3}>
+                            <p className="hidden line-clamp-2 text-sm text-base-content/70 sm:block">{s.sub}</p>
+                        </PbRise>
+                    )}
+                    <PbRise n={4} className="pt-0.5 sm:pt-1">
+                        {s.to ? (
+                            <Link to={s.to} draggable={false} className={btn}>
+                                {s.cta ?? "Browse"}
+                            </Link>
+                        ) : (
+                            <button type="button" onClick={s.onAction} className={btn}>
+                                {s.cta ?? "Browse"}
+                            </button>
+                        )}
+                    </PbRise>
+                </div>
+            </div>
+
+            {/* Pagination — thin segments, always inside the text column */}
+            <div className="absolute bottom-1.5 left-3.5 z-20 flex w-[calc(64%-1.75rem)] items-center gap-2 sm:bottom-3 sm:left-8 sm:w-auto sm:max-w-[calc(66%-4rem)] lg:left-10">
+                <div className="flex min-w-0 flex-1 items-center sm:flex-none">
+                    {list.map((_, k) => (
+                        <button key={k} type="button" aria-label={`Insight ${k + 1} of ${list.length}`} aria-current={k === idx} onClick={() => go(k)} className="group flex h-5 min-w-0 flex-1 cursor-pointer items-center px-px sm:w-6 sm:flex-none sm:px-0.5">
+                            <span className={`block h-0.75 w-full rounded-full transition-colors duration-300 ${k === idx ? a.bg : "bg-base-content/20 group-hover:bg-base-content/40"}`} />
+                        </button>
+                    ))}
+                </div>
+                <span className="hidden shrink-0 font-mono text-[11px] tabular-nums text-base-content/50 sm:inline">
+                    {String(idx + 1).padStart(2, "0")} / {String(list.length).padStart(2, "0")}
+                </span>
+            </div>
+        </section>
+    );
+}
+
+// ─── BANNER 11 · Live TV banner — channel carousel (moved here from Live.jsx) ─
+
+function toBase64Url(str) {
+    const b64 = btoa(unescape(encodeURIComponent(str)));
+    return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+// ── EPG helpers ───────────────────────────────────────────────────────────────
+function getProgress(current) {
+    if (!current?.start || !current?.end) return null;
+    const start = new Date(current.start).getTime();
+    const end = new Date(current.end).getTime();
+    const now = Date.now();
+    if (Number.isNaN(start) || Number.isNaN(end) || end <= start) return null;
+    if (now <= start) return 0;
+    if (now >= end) return 100;
+    return ((now - start) / (end - start)) * 100;
+}
+function getTimeLeft(current) {
+    if (!current?.end) return null;
+    const end = new Date(current.end).getTime();
+    if (Number.isNaN(end)) return null;
+    const mins = Math.max(0, Math.round((end - Date.now()) / 60000));
+    if (mins < 1) return "Ending now";
+    if (mins < 60) return `${mins}m left`;
+    return `${Math.floor(mins / 60)}h ${mins % 60}m left`;
+}
+
+
+
+export function LiveBannerSkeleton() {
+    return <div className="w-full rounded-2xl bg-base-300 animate-pulse" style={{ minHeight: 220 }} />;
+}
+
+export function LiveBanner({ channels, intervalMs = 5000 }) {
+    const count = channels?.length ?? 0;
+    const { idx, prev, dir, go, next, prevSlide } = usePbSlides(count);
+    const [hover, setHover] = useState(false);
+    const reduced = usePbReducedMotion();
+    const { bind, dragging, dx, from } = usePbSwipe(prevSlide, next, count > 1);
+    const running = !hover && !reduced && count > 1;
+
+    useEffect(() => {
+        if (!running) return;
+        const t = setTimeout(next, intervalMs);
+        return () => clearTimeout(t);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [idx, running, count, intervalMs]);
+
+    if (count === 0) return <LiveBannerSkeleton />;
+
+    const body = (i, anim) => {
+        const ch = channels[i];
+        const name = ch.cleanName || ch.name || "Live Channel";
+        const programme = ch.current;
+        const timeLeft = getTimeLeft(programme);
+        const progress = getProgress(programme);
+        return (
+            <div className="flex items-center gap-4 sm:gap-6">
+                <PbRise n={0} anim={anim} className="shrink-0">
+                    <div className="size-16 sm:size-24 rounded-2xl overflow-hidden bg-white/10 flex items-center justify-center ring-1 ring-white/10">
+                        {ch.logo ? <img src={ch.logo} alt={name} draggable={false} className="w-full h-full object-contain p-2" loading="lazy" /> : <PbTv size={28} className="text-white/30" />}
+                    </div>
+                </PbRise>
+                <div className="flex-1 min-w-0 flex flex-col gap-2">
+                    <PbRise n={0} anim={anim}>
+                        <div className="flex items-center gap-2 flex-wrap">
+                            <span className="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded bg-error text-white">
+                                <PbRadio size={7} className="animate-pulse" /> LIVE
+                            </span>
+                            {ch.category && ch.category !== "General" && <span className="text-[10px] text-white/50 font-medium">{ch.category}</span>}
+                            {ch.country && ch.country !== "Unknown" && <span className="text-[10px] text-white/40">{ch.country}</span>}
+                        </div>
+                    </PbRise>
+                    <PbRise n={1} anim={anim}>
+                        <h2 className="text-white font-bold text-xl sm:text-3xl leading-tight truncate">{name}</h2>
+                    </PbRise>
+                    {programme?.title && (
+                        <PbRise n={2} anim={anim}>
+                            <div className="flex flex-col gap-1">
+                                <p className="text-white/80 text-sm font-medium truncate">▶ {programme.title}</p>
+                                {timeLeft && <p className="text-white/50 text-xs">{timeLeft}</p>}
+                                {progress !== null && (
+                                    <div className="w-full max-w-xs h-1 rounded-full bg-white/10 overflow-hidden">
+                                        <div className="h-full bg-primary rounded-full origin-left" style={{ width: `${progress}%` }} />
+                                    </div>
+                                )}
+                                {ch.next?.title && <p className="text-white/40 text-[10px] truncate">Next: {ch.next.title}</p>}
+                            </div>
+                        </PbRise>
+                    )}
+                    <PbRise n={3} anim={anim} className="mt-1 self-start">
+                        <Link
+                            to={`/live/watch/${toBase64Url(ch.url)}`}
+                            state={{ streamUrl: ch.url, channelName: name, channelLogo: ch.logo }}
+                            draggable={false}
+                            className="pb-spring inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-primary text-primary-content font-semibold text-sm hover:opacity-90 no-underline">
+                            <PbPlay size={13} fill="currentColor" /> Watch Now
+                        </Link>
+                    </PbRise>
+                </div>
+            </div>
+        );
+    };
+    const glow = (i) => channels[i]?.logo && <img src={channels[i].logo} alt="" aria-hidden="true" draggable={false} className="absolute inset-0 w-full h-full object-cover opacity-10 blur-2xl scale-110" loading="lazy" />;
+
+    return (
+        <section aria-roledescription="carousel" aria-label="Live channels" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} {...bind} className={`relative w-full rounded-2xl overflow-hidden bg-base-200 min-h-[240px] sm:min-h-[260px] ${pbGrab(dragging)}`} style={{ ...bind.style, "--pb-dir": dir }}>
+            <style>{PB_CSS}</style>
+            <div className="absolute inset-0" style={pbFollow(dragging, dx)}>
+                {prev !== null && (
+                    <div key={`ga${prev}`} className="pb-out absolute inset-0" style={{ "--pb-from": `${from()}px` }}>
+                        {glow(prev)}
+                    </div>
+                )}
+                <div key={`gc${idx}`} className="pb-in absolute inset-0">
+                    {glow(idx)}
+                </div>
+            </div>
+            <div className="absolute inset-0 bg-linear-to-r from-black/90 via-black/50 to-transparent" />
+            <div className="absolute inset-0 bg-linear-to-t from-black/60 via-transparent to-transparent" />
+
+            <div className="relative z-10 p-4 sm:p-8 pb-12 min-h-[240px] sm:min-h-[260px] flex items-center" style={pbFollow(dragging, dx, 0.35)}>
+                <div className="relative w-full">
+                    {prev !== null && (
+                        <div key={`pt${prev}`} aria-hidden="true" className="pb-tout absolute inset-x-0 top-0" style={{ transform: `translate3d(${from() * 0.35}px,0,0)` }}>
+                            {body(prev, false)}
+                        </div>
+                    )}
+                    <div key={`ct${idx}`}>{body(idx, true)}</div>
+                </div>
+            </div>
+
+            {count > 1 && (
+                <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100%-1.5rem)]">
+                    <PbDots count={count} index={idx} onChange={go} accent="primary" label="Channel" light />
+                </div>
+            )}
+        </section>
+    );
 }

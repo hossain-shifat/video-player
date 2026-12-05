@@ -1,0 +1,18 @@
+{
+    "name": "flux",
+    "version": "1.0.0",
+    "private": true,
+    "description": "FLUX — self-hosted media server. This file only forwards to the launcher; it has no dependencies.",
+    "scripts": {
+        "dev": "node flux.js dev",
+        "dev:server": "node flux.js dev --server",
+        "dev:web": "node flux.js dev --web",
+        "start": "node flux.js start",
+        "build": "node flux.js build",
+        "setup": "node flux.js setup",
+        "doctor": "node flux.js doctor"
+    },
+    "engines": {
+        "node": ">=20.19"
+    }
+}

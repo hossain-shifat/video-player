@@ -3,47 +3,120 @@ require("dotenv").config();
 
 const crypto = require("crypto");
 
+// ── Live provider configuration ────────────────────────────────────────────────
+// Everything below reads process.env at call time (configManager keeps it current) and drops its cached
+// transports whenever an email setting changes, so dashboard edits apply immediately — no restart.
 let resendClient = null;
+let resendKeyUsed = null;
+let smtpTransport = null;
+let smtpSig = null;
 
+function resetTransports() {
+    resendClient = null;
+    resendKeyUsed = null;
+    try {
+        smtpTransport?.close?.();
+    } catch {
+        /* ignore */
+    }
+    smtpTransport = null;
+    smtpSig = null;
+}
+try {
+    require("../../config/configManager").onChange("email", resetTransports);
+} catch {
+    /* config manager unavailable (unit tests) */
+}
+
+function currentConfig() {
+    const e = process.env;
+    const port = Number(e.SMTP_PORT || 587);
+    // SMTP_SECURITY (dashboard) wins; the legacy SMTP_SECURE=true / port 465 behaviour is kept when it is unset.
+    const security = e.SMTP_SECURITY || (String(e.SMTP_SECURE || "").toLowerCase() === "true" || port === 465 ? "ssl" : "starttls");
+    return {
+        provider: (e.EMAIL_PROVIDER || "").toLowerCase(),
+        smtp: { host: e.SMTP_HOST || "", port, user: e.SMTP_USER || "", pass: e.SMTP_PASS || "", security },
+        smtpFrom: e.SMTP_FROM || "",
+        resendKey: e.RESEND_API_KEY || "",
+        resendFrom: e.RESEND_FROM || "",
+        resendAccountEmail: (e.RESEND_ACCOUNT_EMAIL || "").trim(),
+        fromName: (e.EMAIL_FROM_NAME || "").trim(),
+    };
+}
+
+/** "smtp" | "resend" | null — explicit EMAIL_PROVIDER wins; otherwise the historical order (SMTP, then Resend). */
+function activeProvider(cfg = currentConfig()) {
+    if (cfg.provider === "smtp") return cfg.smtp.host ? "smtp" : null;
+    if (cfg.provider === "resend") return cfg.resendKey ? "resend" : null;
+    if (cfg.smtp.host) return "smtp";
+    if (cfg.resendKey) return "resend";
+    return null;
+}
+
+function fromAddress(provider, cfg = currentConfig()) {
+    let addr = (provider === "resend" ? cfg.resendFrom || cfg.smtpFrom : cfg.smtpFrom || cfg.resendFrom) || "FLUX <onboarding@resend.dev>";
+    if (cfg.fromName && !/</.test(addr)) addr = `${cfg.fromName.replace(/["<>\r\n]/g, "")} <${addr}>`;
+    return addr;
+}
+
+function buildSmtp(cfg) {
+    const nodemailer = require("nodemailer");
+    const { host, port, user, pass, security } = cfg.smtp;
+    return nodemailer.createTransport({
+        host,
+        port,
+        secure: security === "ssl",
+        requireTLS: security === "starttls",
+        ignoreTLS: security === "none",
+        auth: user ? { user, pass } : undefined,
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 20000,
+    });
+}
+function getSmtp() {
+    const cfg = currentConfig();
+    if (activeProvider(cfg) !== "smtp") return null;
+    const sig = JSON.stringify(cfg.smtp);
+    if (smtpTransport && smtpSig === sig) return smtpTransport;
+    try {
+        smtpTransport = buildSmtp(cfg);
+        smtpSig = sig;
+        return smtpTransport;
+    } catch {
+        console.error("[Email] SMTP is configured but the 'nodemailer' package is not installed — run `npm i nodemailer` in /server.");
+        return null;
+    }
+}
 function getResendClient() {
-    if (resendClient) return resendClient;
-    if (!process.env.RESEND_API_KEY) return null;
+    const cfg = currentConfig();
+    if (activeProvider(cfg) !== "resend") return null;
+    if (resendClient && resendKeyUsed === cfg.resendKey) return resendClient;
     try {
         const { Resend } = require("resend");
-        resendClient = new Resend(process.env.RESEND_API_KEY);
+        resendClient = new Resend(cfg.resendKey);
+        resendKeyUsed = cfg.resendKey;
         return resendClient;
     } catch {
         return null;
     }
 }
 
-const FROM_ADDRESS = process.env.SMTP_FROM || process.env.RESEND_FROM || "FLUX <onboarding@resend.dev>";
+let _warnedSandbox = false;
 
-// ── Optional SMTP (e.g. Gmail app password, your ISP, Mailgun…) ────────────────
-// Set SMTP_HOST (+ SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_SECURE, SMTP_FROM) and run `npm i nodemailer`.
-// SMTP wins over Resend when configured. Needed if you have no domain to verify with Resend:
-// Resend's shared sender (onboarding@resend.dev) ONLY delivers to the e-mail of your own Resend account.
-let smtpTransport = null;
-function getSmtp() {
-    if (!process.env.SMTP_HOST) return null;
-    if (smtpTransport) return smtpTransport;
-    try {
-        const nodemailer = require("nodemailer");
-        const port = Number(process.env.SMTP_PORT || 587);
-        smtpTransport = nodemailer.createTransport({
-            host: process.env.SMTP_HOST,
-            port,
-            secure: String(process.env.SMTP_SECURE || "").toLowerCase() === "true" || port === 465,
-            auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined,
-        });
-        return smtpTransport;
-    } catch {
-        console.error("[Email] SMTP_HOST is set but the 'nodemailer' package is not installed — run `npm i nodemailer` in /server.");
-        return null;
-    }
+const sameAddress = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
+/** The same message, addressed to the Resend account email, with a visible note about the real recipient. */
+function forwardedToAccount(m, intended, account) {
+    const note = `Resend test mode: this message was meant for ${intended}. It was delivered to your Resend account email because Resend only sends to that address until a domain is verified.`;
+    const banner = `<div style="font-family:Arial,sans-serif;background:#fff7e0;border:1px solid #f0d78c;color:#5c4400;padding:10px 14px;margin:0 0 12px;border-radius:6px;font-size:13px;line-height:1.4">Resend test mode: this message was meant for <b>${esc(intended)}</b>. It was delivered to your Resend account email because Resend only sends to that address until a domain is verified.</div>`;
+    const html = /<body[^>]*>/i.test(m.html || "") ? m.html.replace(/<body[^>]*>/i, (tag) => tag + banner) : banner + (m.html || "");
+    return { ...m, to: account, subject: `[for ${intended}] ${m.subject}`, html, text: `${note}\n\n${m.text || ""}` };
 }
 
-let _warnedSandbox = false;
+/** True when a REAL provider is configured (the console fallback does not count). */
+function isOperational() {
+    return activeProvider() !== null;
+}
 
 /**
  * Single delivery path for every mail FLUX sends. Returns { success, id?, error?, fallback? }.
@@ -54,7 +127,7 @@ async function deliver({ to, subject, html, text }) {
     const smtp = getSmtp();
     if (smtp) {
         try {
-            const info = await smtp.sendMail({ from: FROM_ADDRESS, to, subject, html, text });
+            const info = await smtp.sendMail({ from: fromAddress("smtp"), to, subject, html, text });
             console.log(`[Email] SMTP accepted mail for ${to} — id: ${info?.messageId}`);
             return { success: true, id: info?.messageId };
         } catch (err) {
@@ -66,28 +139,123 @@ async function deliver({ to, subject, html, text }) {
     const client = getResendClient();
     if (!client) return { success: true, fallback: true };
 
+    const FROM_ADDRESS = fromAddress("resend");
     if (!_warnedSandbox && /@resend\.dev>?$/i.test(FROM_ADDRESS)) {
         _warnedSandbox = true;
         console.warn(
             "[Email] ⚠ Sending from Resend's shared test address (onboarding@resend.dev). Resend only delivers it to the e-mail of YOUR OWN Resend account — " +
-                'everybody else gets nothing. Verify a domain at resend.com/domains and set RESEND_FROM="FLUX <noreply@your-domain>", or configure SMTP_* instead.',
+                'everybody else gets nothing. Verify a domain at resend.com/domains and set a sender such as "FLUX <noreply@your-domain>", or configure SMTP instead.',
         );
     }
 
+    // Resend without a verified domain ("test mode") only delivers to the e-mail of the Resend ACCOUNT itself. When that address is configured
+    // (RESEND_ACCOUNT_EMAIL) every mail for somebody else is forwarded there, with a banner saying who it was meant for — so the person who
+    // owns the Resend account still gets the sign-in codes while testing.
+    const account = currentConfig().resendAccountEmail;
+    const sandbox = /@resend\.dev>?$/i.test(FROM_ADDRESS);
+    let message = { from: FROM_ADDRESS, to, subject, html, text };
+    let redirectedTo = null;
+    const forward = () => {
+        message = forwardedToAccount(message, to, account);
+        redirectedTo = account;
+        console.log(`[Email] Resend test mode — mail for ${to} is delivered to the Resend account email instead`);
+    };
+    if (account && sandbox && !sameAddress(to, account)) forward();
+
     try {
-        const res = await client.emails.send({ from: FROM_ADDRESS, to, subject, html, text });
+        let res = await client.emails.send(message);
+        // A custom sender on a domain that is not verified yet is refused with the same "own address only" error → retry once via the account email.
+        if (res?.error && account && !redirectedTo && !sameAddress(to, account) && /only send testing emails|your own email/i.test(res.error.message || "")) {
+            forward();
+            res = await client.emails.send(message);
+        }
         if (res?.error) {
             const msg = res.error.message || res.error.name || "Resend rejected the message";
             console.error(`[Email] Resend REJECTED mail to ${to}: ${msg}`);
             return { success: false, error: msg, code: res.error.name };
         }
         const id = res?.data?.id ?? res?.id;
-        console.log(`[Email] Resend accepted mail for ${to} — id: ${id}`);
-        return { success: true, id };
+        console.log(`[Email] Resend accepted mail for ${redirectedTo || to} — id: ${id}`);
+        return { success: true, id, ...(redirectedTo ? { redirectedTo } : {}) };
     } catch (err) {
         console.error(`[Email] Send to ${to} failed:`, err?.message);
         return { success: false, error: err?.message || "Unknown email error" };
     }
+}
+
+/**
+ * Connection test for the dashboard / setup wizard. `candidate` = form values not yet saved:
+ *   { provider, host, port, user, pass, security, from, fromName, resendKey }
+ * Missing fields fall back to the effective configuration (so a blank password keeps the stored one).
+ */
+async function verifyConnection(candidate = null) {
+    const base = currentConfig();
+    const c = candidate || {};
+    const cfg = {
+        provider: (c.provider || base.provider || "").toLowerCase(),
+        smtp: {
+            host: c.host || base.smtp.host,
+            port: Number(c.port || base.smtp.port),
+            user: c.user !== undefined && c.user !== "" ? c.user : base.smtp.user,
+            pass: c.pass ? c.pass : base.smtp.pass,
+            security: c.security || base.smtp.security,
+        },
+        smtpFrom: c.from || base.smtpFrom,
+        resendKey: c.resendKey || base.resendKey,
+        resendFrom: c.from || base.resendFrom,
+        fromName: c.fromName !== undefined ? c.fromName : base.fromName,
+    };
+    const provider = activeProvider(cfg);
+    if (!provider) return { ok: false, message: "No email provider is configured" };
+    if (provider === "smtp") {
+        try {
+            await require("../../config/configTests").assertSafeHost(cfg.smtp.host);
+        } catch (e) {
+            return { ok: false, message: e.message };
+        }
+        let t;
+        try {
+            t = buildSmtp(cfg);
+        } catch {
+            return { ok: false, message: "The 'nodemailer' package is not installed on the server (npm i nodemailer)" };
+        }
+        try {
+            await t.verify();
+            return { ok: true, message: `Connected to ${cfg.smtp.host}:${cfg.smtp.port}`, detail: { provider } };
+        } catch (e) {
+            const code = e.code || "";
+            let msg = `Could not reach ${cfg.smtp.host}:${cfg.smtp.port}. Check the host, port and password.`;
+            if (code === "EAUTH") msg = "The server rejected the username or password.";
+            else if (code === "ESOCKET" && /certificate|SSL|TLS|wrong version/i.test(e.message)) msg = "TLS handshake failed — check the connection security setting.";
+            else if (code === "ETIMEDOUT" || code === "ECONNECTION" || code === "ECONNREFUSED" || code === "ENOTFOUND") msg = `Could not reach ${cfg.smtp.host}:${cfg.smtp.port}. Check the host, port and password.`;
+            return { ok: false, message: msg };
+        } finally {
+            try {
+                t.close?.();
+            } catch {
+                /* ignore */
+            }
+        }
+    }
+    // Resend: a full-access key can list domains; a "sending only" key answers 401 restricted_api_key — still a valid key.
+    const { fetchJson } = require("../../config/configTests");
+    const r = await fetchJson("https://api.resend.com/domains", { headers: { Authorization: `Bearer ${cfg.resendKey}` } });
+    if (r.error) return { ok: false, message: r.error };
+    if (r.ok || r.body?.name === "restricted_api_key") return { ok: true, message: "Resend accepted the API key", detail: { provider } };
+    if (r.status === 401 || r.status === 403 || r.body?.name === "invalid_api_key") return { ok: false, message: "Resend rejected the API key" };
+    return { ok: false, message: `Resend returned HTTP ${r.status}` };
+}
+
+/** Sends a real message through the effective provider (never the console fallback). */
+async function sendTestEmail(to) {
+    if (!isOperational()) return { success: false, error: "No email provider is configured" };
+    const name = process.env.SERVER_NAME || "FLUX";
+    return deliver({
+        to,
+        subject: `${name} — test email`,
+        text: `This is a test message from ${name}. Email delivery is working.`,
+        html: `<div style="font-family:Arial,sans-serif;padding:24px"><h2>${esc(name)}</h2><p>This is a test message. Email delivery is working.</p></div>`,
+    });
 }
 
 // ── Design tokens (match the FLUX e-mail mockups) ──────────────────────────────
@@ -564,7 +732,7 @@ function approvalText(userName, details = {}) {
 
 async function sendOTPEmail(toEmail, userName, otpCode) {
     // No mail provider configured at all → development fallback: print the code in the server console.
-    if (!getSmtp() && !getResendClient()) {
+    if (!isOperational()) {
         console.log("\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
         console.log(`[FLUX Email] OTP for ${toEmail}`);
         console.log(`  Name:    ${userName}`);
@@ -584,7 +752,8 @@ async function sendOTPEmail(toEmail, userName, otpCode) {
 }
 
 async function sendApprovalEmail(toEmail, userName, details = {}) {
-    if (!getSmtp() && !getResendClient()) {
+    if (String(process.env.EMAIL_NOTIFICATIONS_ENABLED || "true").toLowerCase() === "false") return { success: true, skipped: true }; // dashboard: Email notifications off
+    if (!isOperational()) {
         console.log(`[FLUX Email] Account approved: ${toEmail}`);
         return { success: true, fallback: true };
     }
@@ -628,4 +797,4 @@ async function notifyApproved(user) {
     }
 }
 
-module.exports = { sendOTPEmail, sendApprovalEmail, notifyApproved, renderOTPEmail, renderApprovalEmail };
+module.exports = { sendOTPEmail, sendApprovalEmail, notifyApproved, renderOTPEmail, renderApprovalEmail, verifyConnection, sendTestEmail, isOperational, activeProvider, resetTransports };

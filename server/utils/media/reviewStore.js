@@ -11,8 +11,12 @@
 //     "version": 1,
 //     "titles":  { "movie:603": { title, backdrop, poster, logo, type, fileId, inLibrary, feedOk, syncedAt } },
 //     "reviews": { "<id>": Review },
-//     "replies": { "<id>": Reply }
+//     "replies": { "<id>": Reply },
+//     "episodeRatings": { "tv:<tmdbId>:s<season>e<episode>": { "<userId>": { rating 1–10, tags[], content, updatedAt } } }
 //   }
+//
+//   Episode ratings are NOT reviews: one per account per episode, never listed with a title's reviews, never in the
+//   Home rows. They feed the FLUX rating of the Episode Rating section on the details page.
 //
 //   Review = { id, key, source: "tmdb" | "local", externalId, userId, author: {name, avatar},
 //              rating (0–10 | null), content, createdAt, updatedAt, edited, reactions: { [userId]: type } }
@@ -31,7 +35,7 @@ const STORE_FILE = path.join(__dirname, "..", "..", "data", "media", "reviews.js
 
 const REACTION_TYPES = ["like", "love", "funny", "wow", "sad", "dislike"];
 
-let data = { version: 1, titles: {}, reviews: {}, replies: {} };
+let data = { version: 1, titles: {}, reviews: {}, replies: {}, episodeRatings: {} };
 let loaded = false;
 let frozen = false; // shutdown: after freeze() no mutation can happen, so the final snapshot is complete
 let loadPromise = null;
@@ -80,7 +84,7 @@ function freeze() {
 }
 
 function emptyData() {
-    return { version: 1, titles: {}, reviews: {}, replies: {} };
+    return { version: 1, titles: {}, reviews: {}, replies: {}, episodeRatings: {} };
 }
 
 async function loadStore() {
@@ -123,6 +127,7 @@ async function loadStore() {
                 if (parsed.titles && typeof parsed.titles === "object") next.titles = parsed.titles;
                 if (parsed.reviews && typeof parsed.reviews === "object") next.reviews = parsed.reviews;
                 if (parsed.replies && typeof parsed.replies === "object") next.replies = parsed.replies;
+                if (parsed.episodeRatings && typeof parsed.episodeRatings === "object") next.episodeRatings = parsed.episodeRatings;
             }
             try {
                 install(next);
@@ -476,8 +481,41 @@ async function setReaction(kind, id, userId, type) {
     return item;
 }
 
+// ─── episode ratings (FLUX rating of the Episode Rating section) ──────────────
+// key = "tv:<tmdbId>:s<season>e<episode>" · one entry per account per episode
+
+/** { [userId]: { rating, tags, content, updatedAt } } — a copy, safe to read while others write */
+async function getEpisodeRatings(key) {
+    await loadStore();
+    return { ...(data.episodeRatings[key] || {}) };
+}
+
+async function setEpisodeRating(key, userId, { rating, tags, content }) {
+    await loadStore();
+    assertWritable();
+    if (!data.episodeRatings[key]) data.episodeRatings[key] = {};
+    data.episodeRatings[key][userId] = { rating, tags, content, updatedAt: nowIso() };
+    scheduleSave();
+    return data.episodeRatings[key][userId];
+}
+
+/** Removes one account's rating of one episode. Returns true when there was one. */
+async function removeEpisodeRating(key, userId) {
+    await loadStore();
+    assertWritable();
+    const m = data.episodeRatings[key];
+    if (!m || !m[userId]) return false;
+    delete m[userId];
+    if (!Object.keys(m).length) delete data.episodeRatings[key];
+    scheduleSave();
+    return true;
+}
+
 module.exports = {
     REACTION_TYPES,
+    getEpisodeRatings,
+    setEpisodeRating,
+    removeEpisodeRating,
     freeze,
     migrateTitleKey,
     loadStore,

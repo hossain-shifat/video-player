@@ -8,12 +8,13 @@
 import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../../Auth/AuthContext";
-import { getTitleReviews, createReview, updateReview, deleteReview, reactToReview, getReviewThread, addReply, updateReply, deleteReply, reactToReply, getPopularReviews, getPopularDiscussions } from "../../Api/reviews";
+import { getEpisodeRating, saveEpisodeRating, deleteEpisodeRating, getTitleReviews, createReview, updateReview, deleteReview, reactToReview, getReviewThread, addReply, updateReply, deleteReply, reactToReply, getPopularReviews, getPopularDiscussions } from "../../Api/reviews";
 
 export const REVIEW_KEYS = {
     all: ["reviews"],
     title: (kind, tmdbId, sort, limit) => ["reviews", "title", kind, String(tmdbId), sort, limit],
     thread: (id) => ["reviews", "thread", id],
+    episode: (tmdbId, season, episode, viewer) => ["reviews", "episode", String(tmdbId), String(season), String(episode), viewer],
     popular: ["popular", "reviews"],
     discussions: ["popular", "discussions"],
 };
@@ -61,6 +62,32 @@ export function useTitleReviews(kind, tmdbId, { sort = "top", limit = 24 } = {})
         setImporting(Boolean(q.data?.importing));
     }, [q.data?.importing, q.dataUpdatedAt]);
     return q;
+}
+
+/**
+ * FLUX rating of one episode → { count, average, histogram[10], mine }. Public; `mine` is filled for signed-in accounts,
+ * so every account gets its own cache entry (same reason as usePopularFeed).
+ */
+export function useEpisodeRating(tmdbId, season, episode, enabled = true) {
+    const { user } = useAuth();
+    const viewer = user?.id ?? "anon";
+    return useQuery({
+        queryKey: REVIEW_KEYS.episode(tmdbId, season, episode, viewer),
+        queryFn: () => getEpisodeRating(tmdbId, season, episode),
+        enabled: Boolean(tmdbId) && season != null && episode != null && enabled,
+        staleTime: 30 * 1000,
+    });
+}
+
+/** Save / clear my rating of one episode. The server's fresh summary is written straight into the cache. */
+export function useEpisodeRatingMutations(tmdbId, season, episode) {
+    const qc = useQueryClient();
+    const { user } = useAuth();
+    const key = REVIEW_KEYS.episode(tmdbId, season, episode, user?.id ?? "anon");
+    const onSuccess = (summary) => qc.setQueryData(key, summary);
+    const save = useMutation({ mutationFn: (body) => saveEpisodeRating(tmdbId, season, episode, body), onSuccess });
+    const clear = useMutation({ mutationFn: () => deleteEpisodeRating(tmdbId, season, episode), onSuccess });
+    return { save, clear };
 }
 
 export function useReviewThread(id, enabled = true) {

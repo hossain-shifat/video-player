@@ -26,9 +26,10 @@ import {
     PanelLeftClose,
     PanelLeftOpen,
 } from "lucide-react";
-import { useAuth, Logo } from "./Shared";
+import { useAuth } from "./Shared";
 import { useDashboardLibraries } from "./Hooks/useDashboard";
 import Notifications from "../Components/Layout/Notifications";
+import Logo from "../Components/Layout/Logo";
 
 /* ─── Navigation ─────────────────────────────────────────────────────────── */
 
@@ -72,7 +73,7 @@ const NAV = [
 ];
 
 const FOOTER_NAV = [
-    { to: "/settings", icon: Settings, label: "Settings" },
+    { to: "/dashboard/settings", icon: Settings, label: "Settings" },
     { to: "/", icon: ArrowLeft, label: "Back to FLUX" },
 ];
 
@@ -162,15 +163,15 @@ function NavItem({ item, collapsed, badge, onClick }) {
             aria-label={collapsed ? item.label : undefined}
             className={({ isActive }) =>
                 [
-                    "relative flex items-center rounded-lg text-sm font-medium select-none transition-colors duration-150",
+                    "group relative flex items-center rounded-lg text-sm font-medium select-none transition-colors duration-150",
                     FOCUS,
-                    collapsed ? "mx-auto h-11 w-11 justify-center" : "h-9 gap-3 px-3",
+                    collapsed ? "mx-auto h-9 w-9 justify-center" : "h-9 gap-3 px-3",
                     isActive ? "bg-primary text-primary-content" : "text-base-content/75 hover:bg-base-content/5 hover:text-base-content",
                 ].join(" ")
             }>
             {({ isActive }) => (
                 <>
-                    <item.icon size={18} strokeWidth={1.75} className="shrink-0" aria-hidden="true" />
+                    <item.icon size={collapsed ? 18 : 18} strokeWidth={1.75} className="shrink-0" aria-hidden="true" />
                     {!collapsed && <span className="truncate">{item.label}</span>}
                     {badge > 0 &&
                         (collapsed ? (
@@ -222,13 +223,13 @@ function Sidebar({ collapsed, variant, onNav, onToggle, user }) {
         <div className="flex h-full min-h-0 flex-col bg-base-200">
             {/* Header */}
             {collapsed ? (
-                <div className="flex h-[52px] shrink-0 items-center justify-center border-b border-base-content/15">
-                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-sm font-black text-primary-content">F</div>
+                <div className="flex h-13 shrink-0 items-center justify-center border-b border-base-content/15">
+                    <Logo variant="icon" size="side" className="h-9 w-9 items-center justify-center rounded-lg" />
                 </div>
             ) : (
-                <div className="flex h-[52px] shrink-0 items-center gap-2 border-b border-base-content/15 pl-5 pr-2.5">
+                <div className="flex h-13 shrink-0 items-center gap-2 border-b border-base-content/15 pl-[16.5px] pr-2.5">
                     <div className="min-w-0 flex-1">
-                        <Logo />
+                        <Logo size="sm" />
                     </div>
                     {toggleBtn}
                 </div>
@@ -270,7 +271,7 @@ function Sidebar({ collapsed, variant, onNav, onToggle, user }) {
             {/* Profile */}
             {collapsed ? (
                 <div className="flex shrink-0 justify-center border-t border-base-content/15 py-3.5" title={`${user?.name || "Admin"} (Admin)`}>
-                    <Avatar user={user} />
+                    <Avatar user={user} className="h-11 w-11 text-base" />
                 </div>
             ) : (
                 <div className="flex shrink-0 items-center gap-3 border-t border-base-content/15 py-3.5 pl-4 pr-3">
@@ -326,9 +327,9 @@ function AccountMenu({ user, logout }) {
                 aria-haspopup="menu"
                 aria-expanded={open}
                 aria-label="Account menu"
-                className={`flex h-10 cursor-pointer items-center gap-2.5 rounded-full pl-3 pr-1 transition-colors duration-150 hover:bg-base-content/10 ${open ? "bg-base-content/10" : ""} ${FOCUS}`}>
+                className={`flex h-11 cursor-pointer items-center gap-2.5 rounded-full pl-3 pr-1 transition-colors duration-150 hover:bg-base-content/10 ${open ? "bg-base-content/10" : ""} ${FOCUS}`}>
                 <AdminBadge />
-                <Avatar user={user} className="h-8 w-8 text-[13px]" />
+                <Avatar user={user} className="h-9 w-9 text-sm" />
             </button>
 
             {open && (
@@ -449,7 +450,8 @@ export default function DashboardLayout() {
     useEffect(() => {
         if (!mobileOpen) return;
         const trigger = menuBtnRef.current;
-        const focusables = () => [...(drawerRef.current?.querySelectorAll('a[href], button:not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])') ?? [])].filter((el) => el.offsetParent !== null);
+        const focusables = () =>
+            [...(drawerRef.current?.querySelectorAll('a[href], button:not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])') ?? [])].filter((el) => el.offsetParent !== null);
         focusables()[0]?.focus();
         const onKey = (e) => {
             if (e.key === "Escape") return setMobileOpen(false);
@@ -527,11 +529,11 @@ export default function DashboardLayout() {
                 <header className="relative z-30 flex h-[52px] shrink-0 items-center gap-3 border-b border-base-content/15 bg-base-200 px-4 sm:px-5">
                     <button
                         type="button"
-                        className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-base-content/70 transition-colors hover:bg-base-content/10 hover:text-base-content md:hidden ${FOCUS}`}
+                        className={`flex h-11 w-11 cursor-pointer items-center justify-center rounded-lg text-base-content/70 transition-colors hover:bg-base-content/10 hover:text-base-content md:hidden ${FOCUS}`}
                         ref={menuBtnRef}
                         onClick={() => setMobileOpen(true)}
                         aria-label="Open menu">
-                        <Menu size={19} aria-hidden="true" />
+                        <Menu size={24} aria-hidden="true" />
                     </button>
                     {collapsed && (
                         <button
@@ -540,8 +542,8 @@ export default function DashboardLayout() {
                             title="Expand sidebar ( [ )"
                             aria-label="Expand sidebar"
                             aria-keyshortcuts="["
-                            className={`hidden h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-base-content/70 transition-colors duration-150 hover:bg-base-content/10 hover:text-base-content md:flex ${FOCUS}`}>
-                            <PanelLeftOpen size={19} strokeWidth={1.6} aria-hidden="true" />
+                            className={`hidden h-11 w-11 cursor-pointer items-center justify-center rounded-lg text-base-content/70 transition-colors duration-150 hover:bg-base-content/10 hover:text-base-content md:flex ${FOCUS}`}>
+                            <PanelLeftOpen size={24} strokeWidth={1.6} aria-hidden="true" />
                         </button>
                     )}
                     <div className="flex-1" />
@@ -550,11 +552,14 @@ export default function DashboardLayout() {
                     <AccountMenu user={user} logout={logout} />
                 </header>
 
-                <main ref={mainRef} onScroll={(e) => {
-                    scrollPositions.current.set(locationKey, e.currentTarget.scrollTop);
-                    clearTimeout(scrollSaveTimer.current);
-                    scrollSaveTimer.current = setTimeout(() => writeScrollPositions(scrollPositions.current), 250);
-                }} className="flex-1 overflow-auto bg-base-100 p-4 sm:p-6">
+                <main
+                    ref={mainRef}
+                    onScroll={(e) => {
+                        scrollPositions.current.set(locationKey, e.currentTarget.scrollTop);
+                        clearTimeout(scrollSaveTimer.current);
+                        scrollSaveTimer.current = setTimeout(() => writeScrollPositions(scrollPositions.current), 250);
+                    }}
+                    className="flex-1 overflow-auto bg-base-100 p-4 sm:p-6">
                     <Outlet />
                 </main>
             </div>

@@ -90,7 +90,7 @@ import { shareMedia, shareStream, getStreamLinks, copyToClipboard } from "../../
 
 // Backend base URL — used by the mediainfo.json fallback fetch (see
 // SubtitlePicker) when a live track's language name is missing.
-const BACKEND = import.meta.env.VITE_API_URL || "http://localhost:5000";
+import { getApiBase } from "../../../Api/connection"; // resolved at call time: same origin by default, never a hard-coded localhost
 
 function useOrientation() {
     const [isLandscape, setIsLandscape] = useState(() => (typeof window === "undefined" ? true : window.innerWidth > window.innerHeight));
@@ -1978,7 +1978,7 @@ export function SubtitlePicker({ open, onClose, subtitles, isMobile, controlsPha
     useEffect(() => {
         if (!needsMediaInfoFallback || !mediaId) return;
         let cancelled = false;
-        fetch(`${BACKEND}/stream/mediainfo/${encodeURIComponent(mediaId)}`)
+        fetch(`${getApiBase()}/stream/mediainfo/${encodeURIComponent(mediaId)}`)
             .then((r) => (r.ok ? r.json() : null))
             .then((data) => {
                 if (!cancelled) setMediaInfoFallback(data);

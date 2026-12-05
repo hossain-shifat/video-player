@@ -34,7 +34,9 @@ const path = require("path");
 const zlib = require("zlib");
 
 const API_BASE = "https://api.subsource.net/api/v1";
-const API_KEY = process.env.SUBSOURCE_API || "";
+// Read on every use (not once at start-up): a key saved in Settings works immediately, and without one nothing is requested.
+const getKey = () => String(process.env.SUBSOURCE_API || "").trim();
+const isConfigured = () => !!getKey();
 
 // SubSource uses full language names (lowercase)
 // Language table: code → SubSource language name, UI label, folder name under data/subtitles/<media>/.
@@ -177,7 +179,7 @@ function _getRaw(urlStr, timeoutMs = 15000) {
             path: url.pathname + url.search,
             method: "GET",
             headers: {
-                "X-API-Key": API_KEY,
+                "X-API-Key": getKey(),
                 "User-Agent": "FLUX/1.0",
                 Accept: "application/json",
             },
@@ -245,7 +247,7 @@ function _getBuffer(urlStr, timeoutMs = 30000) {
         lib.get(
             urlStr,
             {
-                headers: { "X-API-Key": API_KEY, "User-Agent": "FLUX/1.0" },
+                headers: { "X-API-Key": getKey(), "User-Agent": "FLUX/1.0" },
                 timeout: timeoutMs,
             },
             (res) => {
@@ -549,7 +551,7 @@ async function _findSubtitleIds(movieId, ssLang, n = 1) {
  *   fullUrl = full download URL
  */
 async function searchSubtitles({ title, year, imdbId, tmdbId, season, episode, type = "movie", languages = ["en", "bn"], spokenLanguage, candidates = 1 } = {}) {
-    if (!API_KEY) return { ok: false, error: "SUBSOURCE_API not configured" };
+    if (!isConfigured()) return { ok: false, error: "SUBSOURCE_API not configured", code: "not_configured" };
 
     // Languages to look up: exactly what was asked (English only if nothing was asked). Every language is "only if
     // available" — a language SubSource has nothing for just returns no results. (spokenLanguage no longer restricts
@@ -636,7 +638,7 @@ async function searchSubtitles({ title, year, imdbId, tmdbId, season, episode, t
  * Returns { ok: true, destPath, filename, ext } or { ok: false, error }.
  */
 async function downloadSubtitle(subtitleRef, destDir, baseName = "subtitle", lang = "en") {
-    if (!API_KEY) return { ok: false, error: "SUBSOURCE_API not configured" };
+    if (!isConfigured()) return { ok: false, error: "SUBSOURCE_API not configured", code: "not_configured" };
 
     try {
         // Resolve download URL
@@ -733,4 +735,4 @@ function getUsage() {
     };
 }
 
-module.exports = { searchSubtitles, downloadSubtitle, getBudget, getUsage, SUPPORTED_LANGS, LANGS, LANG_LABEL, LANG_FOLDER };
+module.exports = { isConfigured, searchSubtitles, downloadSubtitle, getBudget, getUsage, SUPPORTED_LANGS, LANGS, LANG_LABEL, LANG_FOLDER };

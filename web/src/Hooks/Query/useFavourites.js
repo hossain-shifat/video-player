@@ -15,7 +15,8 @@ export const FAVOURITES_KEYS = {
  * Only enabled when user is authenticated.
  */
 export function useFavourites(options = {}) {
-    const { isAuthenticated } = useAuth();
+    const { isAuthenticated: signedIn, canBrowse } = useAuth();
+    const isAuthenticated = signedIn && canBrowse; // unverified / blocked accounts only get 403s — do not call
     return useQuery({
         queryKey: FAVOURITES_KEYS.list(),
         queryFn: getFavourites,

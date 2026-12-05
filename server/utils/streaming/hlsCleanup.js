@@ -29,7 +29,11 @@ const path = require("path");
 //   hlsCleanup → transcoderService → (module-load side-effects) → incomplete exports → TEMP_DIR = undefined
 // Both files read the same env vars so the values are always identical.
 const TEMP_DIR = process.env.HLS_TEMP_DIR || path.join(__dirname, "../../../temp/hls");
-const SESSION_TIMEOUT_MS = parseInt(process.env.SESSION_TIMEOUT_MS || "1200000", 10);
+const liveInt = (name, def) => {
+    const n = parseInt(process.env[name], 10);
+    return Number.isFinite(n) ? n : def;
+}; // live settings: re-read each cleanup cycle so dashboard changes apply without a restart
+const SESSION_TIMEOUT_MS = 1200000;
 const SEGMENT_DURATION = parseInt(process.env.HLS_SEGMENT_DURATION || "4", 10);
 
 // Functions imported lazily so they survive the circular require window.
@@ -50,11 +54,11 @@ function getSessionStats() {
 // ─── Config ───────────────────────────────────────────────────────────────────
 
 const CLEANUP_INTERVAL_MS = parseInt(process.env.CLEANUP_INTERVAL_MS || "30000", 10); // 30s
-const MAX_TEMP_MB = parseInt(process.env.MAX_TEMP_MB || "4096", 10); // 4 GB
-const ORPHAN_AGE_MS = parseInt(process.env.ORPHAN_AGE_MS || "600000", 10); // 10 min
+const MAX_TEMP_MB_DEFAULT = 4096; // 4 GB
+const ORPHAN_AGE_MS_DEFAULT = 600000; // 10 min
 // How many seconds of past segments to keep (player can seek back this far without restart)
 // Increased from 60 → 120 to reduce race window between cleanup and player seek-back.
-const SEGMENT_KEEP_SECONDS = parseInt(process.env.SEGMENT_KEEP_SECONDS || "120", 10);
+const SEGMENT_KEEP_DEFAULT = 120;
 
 let _timer = null;
 let _running = false;
@@ -92,7 +96,7 @@ async function getDirSizeBytes(dirPath) {
 async function expireInactiveSessions() {
     const stats = getSessionStats();
     for (const s of stats) {
-        if (s.idleMs > SESSION_TIMEOUT_MS) {
+        if (s.idleMs > liveInt("SESSION_TIMEOUT_MS", SESSION_TIMEOUT_MS)) {
             console.log(`[Cleanup] Expiring idle session ${s.id} (idle ${Math.round(s.idleMs / 1000)}s)`);
             await killSession(s.id);
         }
@@ -115,7 +119,7 @@ async function removeOrphanFolders() {
             } catch {
                 continue;
             }
-            if (Date.now() - stat.mtimeMs < ORPHAN_AGE_MS) continue;
+            if (Date.now() - stat.mtimeMs < liveInt("ORPHAN_AGE_MS", ORPHAN_AGE_MS_DEFAULT)) continue;
             console.log(`[Cleanup] Removing orphan folder ${entry.name}`);
             try {
                 await fsp.rm(sessionDir, { recursive: true, force: true });
@@ -144,9 +148,9 @@ async function deleteConsumedSegments() {
     for (const s of stats) {
         const session = getSession(s.id);
         if (!session) continue;
-        if (!session.downloadPositionSec || session.downloadPositionSec <= SEGMENT_KEEP_SECONDS) continue;
+        if (!session.downloadPositionSec || session.downloadPositionSec <= liveInt("SEGMENT_KEEP_SECONDS", SEGMENT_KEEP_DEFAULT)) continue;
 
-        const idxMaxToDelete = Math.floor((session.downloadPositionSec - SEGMENT_KEEP_SECONDS) / SEGMENT_DURATION);
+        const idxMaxToDelete = Math.floor((session.downloadPositionSec - liveInt("SEGMENT_KEEP_SECONDS", SEGMENT_KEEP_DEFAULT)) / SEGMENT_DURATION);
 
         if (idxMaxToDelete <= 0) continue;
 
@@ -184,9 +188,9 @@ async function enforceStorageLimit() {
         return;
     }
 
-    if (totalMB <= MAX_TEMP_MB) return;
+    if (totalMB <= liveInt("MAX_TEMP_MB", MAX_TEMP_MB_DEFAULT)) return;
 
-    console.warn(`[Cleanup] Temp ${Math.round(totalMB)} MB > limit ${MAX_TEMP_MB} MB — evicting INACTIVE sessions first`);
+    console.warn(`[Cleanup] Temp ${Math.round(totalMB)} MB > limit ${liveInt("MAX_TEMP_MB", MAX_TEMP_MB_DEFAULT)} MB — evicting INACTIVE sessions first`);
 
     const dirs = [];
     try {
@@ -206,7 +210,7 @@ async function enforceStorageLimit() {
     dirs.sort((a, b) => a.mtime - b.mtime); // oldest first
 
     for (const dir of dirs) {
-        if (totalMB <= MAX_TEMP_MB * 0.85) break;
+        if (totalMB <= liveInt("MAX_TEMP_MB", MAX_TEMP_MB_DEFAULT) * 0.85) break;
 
         // FIX (Report-08): NEVER kill an active (running) session to free space.
         // Killing the only active session causes 404s for all subsequent segment
@@ -228,7 +232,7 @@ async function enforceStorageLimit() {
     }
 
     // If still over limit after inactive purge, log a warning but do NOT kill active sessions.
-    if (totalMB > MAX_TEMP_MB) {
+    if (totalMB > liveInt("MAX_TEMP_MB", MAX_TEMP_MB_DEFAULT)) {
         console.warn(`[Cleanup] Still over limit (${Math.round(totalMB)} MB) but active sessions protected. Consider raising MAX_TEMP_MB.`);
     }
 }
@@ -251,7 +255,7 @@ async function runCycle() {
 }
 
 function startDaemon() {
-    console.log(`[Cleanup] Daemon started — ${CLEANUP_INTERVAL_MS / 1000}s interval, keep ${SEGMENT_KEEP_SECONDS}s of segments`);
+    console.log(`[Cleanup] Daemon started — ${CLEANUP_INTERVAL_MS / 1000}s interval, keep ${liveInt("SEGMENT_KEEP_SECONDS", SEGMENT_KEEP_DEFAULT)}s of segments`);
     fs.mkdirSync(TEMP_DIR, { recursive: true });
     runCycle();
     _timer = setInterval(runCycle, CLEANUP_INTERVAL_MS);

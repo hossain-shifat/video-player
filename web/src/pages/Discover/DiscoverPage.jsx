@@ -126,7 +126,7 @@ function UpcomingSeeAll({ id, libIndex, onBack }) {
             hasMore={hasMore}
             onLoadMore={() => setPages((p) => p + 1)}
             onBack={onBack}
-            emptyText={TMDB_KEY ? "Nothing announced right now." : "Set VITE_TMDB_API_KEY in web/.env to load upcoming titles."}
+            emptyText="Nothing announced right now. (Still empty? An administrator can check the TMDB key in Settings → Metadata.)"
         />
     );
 }

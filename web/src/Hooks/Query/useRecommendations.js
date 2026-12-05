@@ -18,7 +18,8 @@ export const RECOMMENDATIONS_KEYS = {
  * render for that, this hook just exposes the data/loading/error state.
  */
 export function useRecommendations(options = {}) {
-    const { isAuthenticated } = useAuth();
+    const { isAuthenticated: signedIn, canBrowse } = useAuth();
+    const isAuthenticated = signedIn && canBrowse; // unverified / blocked accounts only get 403s — do not call
     return useQuery({
         queryKey: RECOMMENDATIONS_KEYS.list(),
         queryFn: getRecommendations,

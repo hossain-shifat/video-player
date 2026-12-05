@@ -28,13 +28,16 @@ const ApiContext = createContext(null);
 
 export function ApiProvider({ children }) {
     const qc = useQueryClient();
-    const { user, permissions } = useAuth();
+    const { user, permissions, canBrowse } = useAuth();
+    // Library data is only requested for a signed-in, verified account (everything that shows it sits behind AuthGate).
+    // On setup / login / verification pages — and on a brand-new empty server — nothing is fetched.
+    const dataOn = { enabled: !!canBrowse };
 
     // Restricted-content rule (mirrors backend + useMedia.js): admin OR allowAdult:true → see everything.
     const canSeeRestricted = user && (user.role === "admin" || permissions?.allowAdult === true);
 
     // ─── Media ────────────────────────────────────────────────────────────────
-    const mediaQuery = useMedia();
+    const mediaQuery = useMedia({}, dataOn);
     const movies = mediaQuery.data?.movies?.items ?? [];
     const series = mediaQuery.data?.series?.items ?? [];
     const anime = mediaQuery.data?.anime?.items ?? [];
@@ -45,7 +48,7 @@ export function ApiProvider({ children }) {
     const searchResults = useMemo(() => (canSeeRestricted ? rawSearchResults : rawSearchResults.filter((item) => item.permission !== false)), [rawSearchResults, canSeeRestricted]);
 
     // ─── Library / Folders ────────────────────────────────────────────────────
-    const libraryQuery = useLibrary();
+    const libraryQuery = useLibrary(dataOn);
     const folders = libraryQuery.data ?? [];
 
     const addFolderMut = useAddFolder();
@@ -53,7 +56,7 @@ export function ApiProvider({ children }) {
     const removeFolderMut = useRemoveFolder();
 
     // ─── Categories ───────────────────────────────────────────────────────────
-    const categoriesQuery = useCategories();
+    const categoriesQuery = useCategories(dataOn);
     const categories = categoriesQuery.data ?? [];
 
     // Active category for single-category views (CategoryPage)

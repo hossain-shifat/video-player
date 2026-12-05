@@ -5,7 +5,7 @@ import { useApi } from "../../../Context/apiContext";
 import MediaCard from "../../../Components/Media/MediaCard";
 
 const PER_PAGE = 40;
-const GRID = "grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-7 gap-3.5";
+const GRID = "grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-7 2xl:grid-cols-8 gap-3.5";
 
 function GenreDropdown({ label, value, onChange, options }) {
     const [open, setOpen] = useState(false);

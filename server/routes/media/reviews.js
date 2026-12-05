@@ -25,6 +25,11 @@ const limitReact = rateLimit({ name: "review-react", max: 200, windowMs: 10 * 60
 router.get("/popular", optionalJWT, c.getPopular); //            GET    /api/reviews/popular
 router.get("/discussions", optionalJWT, c.getDiscussions); //    GET    /api/reviews/discussions
 
+// FLUX rating of one episode (not a review: one 1–10 rating per account per episode)
+router.get("/episode/:tmdbId/:season/:episode", optionalJWT, c.getEpisodeRating); //          GET    → { count, average, histogram[10], mine }
+router.post("/episode/:tmdbId/:season/:episode", ...write, limitReview, c.saveEpisodeRating); // POST   { rating: 1-10, tags?, content? }
+router.delete("/episode/:tmdbId/:season/:episode", authenticateJWT, c.deleteEpisodeRating); //  DELETE my rating
+
 // A title's reviews
 router.get("/title/:kind/:tmdbId", optionalJWT, c.listTitleReviews); //                    GET    /api/reviews/title/movie/603?sort=top|new|rating&limit=&offset=
 router.post("/title/:kind/:tmdbId", ...write, limitReview, c.createReview); //             POST   { rating: 1-10, content }

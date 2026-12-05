@@ -2,6 +2,7 @@
 
 const { scanFolder } = require("./scanner");
 const { groupMedia } = require("./grouper");
+const { applyOmdbEpisodeRatings } = require("../../metadata/metadataStore");
 
 // TTL in ms — default 5 minutes, override with CACHE_TTL_MS env var
 const TTL = parseInt(process.env.CACHE_TTL_MS || "300000", 10);
@@ -136,20 +137,15 @@ async function findById(folders, id) {
  * Returns a shallow clone so request-level filtering never mutates the singleton.
  */
 async function getGroupedCached(allMedia) {
-    if (_groupedCache) {
-        // Return shallow clone so filters don't mutate the cached object
-        return {
-            movies: [..._groupedCache.movies],
-            series: [..._groupedCache.series],
-            anime: [..._groupedCache.anime],
-            unknown: [..._groupedCache.unknown],
-        };
-    }
-    _groupedCache = await groupMedia(allMedia);
+    if (!_groupedCache) _groupedCache = await groupMedia(allMedia);
+    // Shallow clone so request-level filters never mutate the cached singleton.
+    // OMDb episode ratings (season averages, per-episode imdbRating/imdbVotes) are overlaid here, on every read, so
+    // ratings that finish loading in the background show up without regrouping the library. grouper.js is untouched;
+    // the overlay is a pure in-memory read, memoised until OMDb data changes (metadataStore.applyOmdbEpisodeRatings).
     return {
         movies: [..._groupedCache.movies],
-        series: [..._groupedCache.series],
-        anime: [..._groupedCache.anime],
+        series: [...applyOmdbEpisodeRatings(_groupedCache.series)],
+        anime: [...applyOmdbEpisodeRatings(_groupedCache.anime)],
         unknown: [..._groupedCache.unknown],
     };
 }

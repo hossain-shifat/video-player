@@ -16,6 +16,9 @@
 //   GET    /:id/thread                    a review + its whole discussion
 //   POST   /:id/replies                   comment / reply in the discussion
 //   PATCH  /replies/:rid   DELETE /replies/:rid   POST /replies/:rid/react
+//   GET    /episode/:tmdbId/:season/:episode   FLUX rating of one episode (average · histogram · mine)   public
+//   POST   /episode/:tmdbId/:season/:episode   rate an episode 1–10 (+ tags, note)                      approved user
+//   DELETE /episode/:tmdbId/:season/:episode   remove my rating of the episode                           signed in
 //   GET    /popular   GET /discussions    Home page rows
 //   POST   /sync/:kind/:tmdbId  POST /sync-all    admin: re-import from TMDB now
 //
@@ -30,7 +33,7 @@ const { readFolders } = require("./libraryController");
 const { decodeFileId } = require("../../utils/media/fileHelpers");
 const { getAllCached } = require("../../utils/media/mediaCache");
 const { getMetadata } = require("../../metadata/metadataStore");
-const { fetchReviewsFull, fetchTitleLogo } = require("../../metadata/tmdb");
+const { fetchReviewsFull, fetchTitleLogo, isTmdbConfigured } = require("../../metadata/tmdb");
 const prisma = require("../../auth/prismaClient");
 const store = require("../../utils/media/reviewStore");
 
@@ -255,6 +258,7 @@ let sweeping = false;
 
 async function syncTitle(parsed, info) {
     const { key, kind, tmdbId } = parsed;
+    if (!isTmdbConfigured()) return null; // no TMDB key (yet) → nothing is requested; checked again on every call, so a key added later just starts working
     if (syncing.has(key)) return null;
     syncing.add(key);
     try {
@@ -265,8 +269,12 @@ async function syncTitle(parsed, info) {
         const prev = await store.getTitle(key);
         const patch = { ...(info || {}), syncedAt: new Date().toISOString() };
         if (!(prev?.logo || patch.logo || prev?.logoChecked) && (info?.feedOk || prev?.feedOk)) {
-            patch.logo = await fetchTitleLogo(kind, tmdbId).catch(() => null);
-            patch.logoChecked = true; // no logo on TMDB → don't ask again every sweep
+            try {
+                patch.logo = await fetchTitleLogo(kind, tmdbId);
+                patch.logoChecked = true; // no logo on TMDB → don't ask again every sweep
+            } catch {
+                /* TMDB unreachable → try again on the next sweep */
+            }
         }
         await store.upsertTitle(key, patch);
         invalidateFeeds();
@@ -339,7 +347,15 @@ async function fileIsGone(fileId, roots) {
     }
 }
 
+let _idleLogged = false;
 async function runSweep(label) {
+    // TMDB key availability is re-checked at every sweep: without one nothing runs (one log line), with one it starts by itself.
+    if (!isTmdbConfigured()) {
+        if (!_idleLogged) console.log("[Reviews] No TMDB key configured — review import stays idle until one is set (Settings → Metadata).");
+        _idleLogged = true;
+        return;
+    }
+    _idleLogged = false;
     if (sweeping) return;
     sweeping = true;
     try {
@@ -395,7 +411,12 @@ async function runSweep(label) {
         const known2 = await store.allTitles();
         const needLogo = [...titles.values()].filter((t) => t.info.feedOk && !known2[t.key]?.logo && !known2[t.key]?.logoChecked);
         await mapLimit(needLogo, 3, async (t) => {
-            const logo = await fetchTitleLogo(t.kind, t.tmdbId).catch(() => null);
+            let logo;
+            try {
+                logo = await fetchTitleLogo(t.kind, t.tmdbId);
+            } catch {
+                return; // TMDB unreachable → not "no logo": ask again on the next sweep
+            }
             await store.upsertTitle(t.key, { logo, logoChecked: true });
         });
         if (needLogo.length) invalidateFeeds();
@@ -827,7 +848,88 @@ async function syncAll(req, res) {
     return res.json({ ok: true, message: "Import started in the background — see the server log." });
 }
 
+// ─── episode ratings (FLUX rating) ────────────────────────────────────────────
+// One rating per account per episode, stored next to the reviews but separate from them (reviewStore.episodeRatings).
+// The average is the plain mean of every account's rating, rounded to 1 decimal.
+
+const EPISODE_TAGS = ["Writing", "Acting", "Pacing", "Visuals", "Score", "Ending"];
+const MAX_EPISODE_NOTE = 2000;
+
+function parseEpisode(p) {
+    const tmdbId = parseInt(p.tmdbId, 10);
+    const season = parseInt(p.season, 10);
+    const episode = parseInt(p.episode, 10);
+    if (!Number.isInteger(tmdbId) || tmdbId <= 0) return null;
+    if (!Number.isInteger(season) || season < 0 || season > 999) return null;
+    if (!Number.isInteger(episode) || episode < 1 || episode > 99999) return null;
+    return { key: `tv:${tmdbId}:s${season}e${episode}` };
+}
+
+function summarizeEpisode(map, viewerId) {
+    const histogram = Array(10).fill(0);
+    let sum = 0;
+    let count = 0;
+    for (const r of Object.values(map || {})) {
+        const n = Number(r?.rating);
+        if (!Number.isInteger(n) || n < 1 || n > 10) continue;
+        histogram[n - 1]++;
+        sum += n;
+        count++;
+    }
+    const mine = viewerId && map?.[viewerId] ? map[viewerId] : null;
+    return {
+        count,
+        average: count ? Math.round((sum / count) * 10) / 10 : null,
+        histogram, // index 0 = how many gave 1 … index 9 = how many gave 10
+        mine: mine ? { rating: mine.rating, tags: mine.tags || [], content: mine.content || "", updatedAt: mine.updatedAt } : null,
+    };
+}
+
+async function getEpisodeRating(req, res) {
+    try {
+        const parsed = parseEpisode(req.params);
+        if (!parsed) return res.status(400).json({ error: "Invalid episode" });
+        return res.json(summarizeEpisode(await store.getEpisodeRatings(parsed.key), req.user?.id || null));
+    } catch (err) {
+        console.error("[Reviews] episode rating read error:", err);
+        return res.status(500).json({ error: "Failed to load episode rating" });
+    }
+}
+
+async function saveEpisodeRating(req, res) {
+    try {
+        const parsed = parseEpisode(req.params);
+        if (!parsed) return res.status(400).json({ error: "Invalid episode" });
+
+        const rating = Number(req.body?.rating);
+        if (!Number.isInteger(rating) || rating < 1 || rating > 10) return res.status(400).json({ error: "Pick a rating from 1 to 10", code: "BAD_RATING" });
+        const tags = [...new Set(Array.isArray(req.body?.tags) ? req.body.tags : [])].filter((t) => EPISODE_TAGS.includes(t));
+        const content = cleanUserText(req.body?.content, MAX_EPISODE_NOTE);
+
+        await store.setEpisodeRating(parsed.key, req.user.id, { rating, tags, content });
+        return res.json(summarizeEpisode(await store.getEpisodeRatings(parsed.key), req.user.id));
+    } catch (err) {
+        console.error("[Reviews] episode rating save error:", err);
+        return res.status(500).json({ error: "Failed to save rating" });
+    }
+}
+
+async function deleteEpisodeRating(req, res) {
+    try {
+        const parsed = parseEpisode(req.params);
+        if (!parsed) return res.status(400).json({ error: "Invalid episode" });
+        await store.removeEpisodeRating(parsed.key, req.user.id);
+        return res.json(summarizeEpisode(await store.getEpisodeRatings(parsed.key), req.user.id));
+    } catch (err) {
+        console.error("[Reviews] episode rating delete error:", err);
+        return res.status(500).json({ error: "Failed to remove rating" });
+    }
+}
+
 module.exports = {
+    getEpisodeRating,
+    saveEpisodeRating,
+    deleteEpisodeRating,
     listTitleReviews,
     createReview,
     updateReview,

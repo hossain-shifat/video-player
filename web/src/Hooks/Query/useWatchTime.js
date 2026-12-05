@@ -14,7 +14,8 @@ export const WATCHTIME_KEYS = {
 };
 
 export function useWatchTime(options = {}) {
-    const { isAuthenticated } = useAuth();
+    const { isAuthenticated: signedIn, canBrowse } = useAuth();
+    const isAuthenticated = signedIn && canBrowse; // unverified / blocked accounts only get 403s — do not call
     useHistoryLive(isAuthenticated);
     return useQuery({
         queryKey: WATCHTIME_KEYS.stats(),

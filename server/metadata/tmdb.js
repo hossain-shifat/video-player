@@ -1,6 +1,6 @@
 "use strict";
 
-const TMDB_BASE = "https://api.themoviedb.org/3";
+const TMDB_BASE = String(process.env.TMDB_BASE_URL || "https://api.themoviedb.org/3").replace(/\/+$/, ""); // TMDB_BASE_URL: only for tests / a corporate proxy
 const IMAGE_BASE = "https://image.tmdb.org/t/p";
 const POSTER_SIZE = "w500";
 const BACKDROP_SIZE = "w1280";
@@ -252,6 +252,59 @@ async function fetchReviews(endpoint) {
     return [...new Set(ids)];
 }
 
+// true when a TMDB key / token is available RIGHT NOW (re-read from process.env on every call, so a key saved in Settings counts at once)
+const isTmdbConfigured = () => !!(String(process.env.TMDB_READ_ACCESS_TOKEN || "").trim() || String(process.env.TMDB_API_KEY || "").trim());
+
+// Every TMDB review of one title, shaped for reviewStore.importReviews:
+//   [{ externalId, author, avatar, rating (0–10 | null), content, createdAt, updatedAt }]
+// null = TMDB could not be reached or no key is set — NOT "no reviews" — so the caller simply tries again on the next sweep.
+async function fetchReviewsFull(kind, tmdbId) {
+    if (!isTmdbConfigured()) return null;
+    const endpoint = kind === "movie" ? `/movie/${tmdbId}` : `/tv/${tmdbId}`;
+    const p1 = await tmdbFetchSafe(`${endpoint}/reviews`, { page: 1 });
+    if (!p1) return null;
+    const rows = [...(p1.results ?? [])];
+    const totalPages = Math.min(p1.total_pages ?? 1, REVIEW_MAX_PAGES);
+    if (totalPages > 1) {
+        const rest = await Promise.all(Array.from({ length: totalPages - 1 }, (_, i) => tmdbFetchSafe(`${endpoint}/reviews`, { page: i + 2 })));
+        for (const page of rest) {
+            if (!page) return null; // a page failed → do not import a partial list as if it were complete
+            rows.push(...(page.results ?? []));
+        }
+    }
+    const seen = new Set();
+    const out = [];
+    for (const r of rows) {
+        if (!r?.id || seen.has(r.id)) continue;
+        seen.add(r.id);
+        const d = r.author_details || {};
+        const rating = d.rating != null && Number.isFinite(Number(d.rating)) ? Number(d.rating) : null;
+        let avatar = d.avatar_path ? String(d.avatar_path) : null;
+        if (avatar) avatar = avatar.startsWith("/http") ? avatar.slice(1) : imgUrl("w185", avatar); // TMDB stores gravatar links as "/https://…"
+        out.push({
+            externalId: r.id,
+            author: r.author || d.username || "TMDB user",
+            avatar,
+            rating,
+            content: String(r.content || ""),
+            createdAt: r.created_at || null,
+            updatedAt: r.updated_at || r.created_at || null,
+        });
+    }
+    return out;
+}
+
+// The title's own logo image (transparent PNG) for the Home cards. Returns the URL, or null when TMDB has none.
+// THROWS when TMDB cannot be reached / no key, so the caller does not remember "no logo" by mistake.
+async function fetchTitleLogo(kind, tmdbId) {
+    if (!isTmdbConfigured()) throw new Error("TMDB is not configured");
+    const data = await tmdbFetch(`/${kind === "movie" ? "movie" : "tv"}/${tmdbId}/images`, { include_image_language: "en,null" });
+    const logos = (data?.logos || []).filter((l) => l?.file_path && (l.iso_639_1 === "en" || !l.iso_639_1));
+    if (!logos.length) return null;
+    logos.sort((a, b) => (b.vote_average || 0) - (a.vote_average || 0) || (b.width || 0) - (a.width || 0));
+    return imgUrl("w500", logos[0].file_path);
+}
+
 // Public wrapper — re-reads the CURRENT review ids of one title straight from TMDB
 // (no other enrichment calls). Used to pick up reviews posted after the title was
 // first enriched, without redoing the whole metadata fetch.
@@ -260,33 +313,171 @@ async function fetchReviewIds(mediaType, tmdbId) {
     return fetchReviews(mediaType === "movie" ? `/movie/${tmdbId}` : `/tv/${tmdbId}`);
 }
 
-// IMDb/RT/Metascore via OMDB (optional — needs OMDB_API_KEY in .env)
-async function fetchOmdbRatings(imdbId) {
-    if (!imdbId) return {};
+// ─── OMDb layer ───────────────────────────────────────────────────────────────
+// One shared request helper for every OMDb call (title ratings, season lists, episode votes).
+// Statuses:  "ok" | "invalid" (OMDb answered, nothing usable: not found / N/A) |
+//            "limit" (daily quota hit or local budget used up) | "error" (timeout / network / HTTP error / no key)
+// A "limit" pauses ALL OMDb traffic for OMDB_LIMIT_PAUSE_MIN minutes (default 60) so one exhausted key
+// does not turn into hundreds of failing requests. OMDB_DAILY_BUDGET (default 900, free key allows 1000)
+// is a local per-UTC-day request cap that stops traffic before OMDb itself starts refusing.
+const OMDB_BASE = "https://www.omdbapi.com/";
+const OMDB_TIMEOUT_MS = Math.max(1000, parseInt(process.env.OMDB_TIMEOUT_MS || "15000", 10));
+const OMDB_DAILY_BUDGET = Math.max(1, parseInt(process.env.OMDB_DAILY_BUDGET || "900", 10));
+const OMDB_LIMIT_PAUSE_MS = Math.max(1, parseInt(process.env.OMDB_LIMIT_PAUSE_MIN || "60", 10)) * 60_000;
+let _omdbErrors = 0;
+let _omdbBlockedUntil = 0;
+let _omdbDay = "";
+let _omdbUsed = 0;
+
+function isOmdbConfigured() {
+    return Boolean(process.env.OMDB_API_KEY);
+}
+
+// true while OMDb must not be called (limit hit / budget spent). Cheap, sync — callers use it to skip queueing work.
+function isOmdbPaused() {
+    return Date.now() < _omdbBlockedUntil;
+}
+
+function _omdbBudgetLeft() {
+    const day = new Date().toISOString().slice(0, 10);
+    if (day !== _omdbDay) {
+        _omdbDay = day;
+        _omdbUsed = 0;
+    }
+    return _omdbUsed < OMDB_DAILY_BUDGET;
+}
+
+// params: plain object of OMDb query params (apikey is added here). Never throws.
+// → { status, data }   data only present when status === "ok" | "invalid"
+async function omdbRequest(params) {
     const omdbKey = process.env.OMDB_API_KEY;
-    if (!omdbKey) return {};
-    try {
+    if (!omdbKey) return { status: "error" };
+    if (isOmdbPaused()) return { status: "limit" };
+    if (!_omdbBudgetLeft()) {
+        // Spent for today — resume after the next UTC midnight (or the pause window, whichever is shorter is irrelevant: budget resets by day).
+        _omdbBlockedUntil = Date.now() + OMDB_LIMIT_PAUSE_MS;
+        console.warn(`[OMDb] local daily budget (${OMDB_DAILY_BUDGET}) used up — pausing OMDb requests`);
+        return { status: "limit" };
+    }
+    _omdbUsed++;
+
+    const url = new URL(OMDB_BASE);
+    for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null) url.searchParams.set(k, String(v));
+    url.searchParams.set("apikey", omdbKey);
+
+    // One retry for transient failures (timeout / network / 5xx) — OMDb is occasionally slow.
+    for (let attempt = 0; attempt < 2; attempt++) {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 5_000);
-        let res;
+        const timer = setTimeout(() => controller.abort(), OMDB_TIMEOUT_MS);
         try {
-            res = await fetch(`https://www.omdbapi.com/?i=${imdbId}&apikey=${omdbKey}`, { signal: controller.signal });
+            const res = await fetch(url.toString(), { signal: controller.signal });
+            let d = null;
+            try {
+                d = await res.json();
+            } catch {
+                /* not JSON */
+            }
+            const errText = String((d && d.Error) || "");
+            if (/limit/i.test(errText) || res.status === 429) {
+                _omdbBlockedUntil = Date.now() + OMDB_LIMIT_PAUSE_MS;
+                console.warn(`[OMDb] request limit reached — pausing OMDb requests for ${Math.round(OMDB_LIMIT_PAUSE_MS / 60000)} min`);
+                return { status: "limit" };
+            }
+            if (!res.ok || !d || typeof d !== "object") {
+                if (_omdbErrors++ < 10) console.warn(`[OMDb] HTTP ${res.status} ${errText}`.trim());
+                if (res.status >= 500 && attempt === 0) {
+                    await new Promise((r) => setTimeout(r, 700));
+                    continue;
+                }
+                return { status: "error" };
+            }
+            if (d.Response === "False") return { status: "invalid", data: d };
+            return { status: "ok", data: d };
+        } catch (err) {
+            if (_omdbErrors++ < 10) console.warn(`[OMDb] request failed: ${err.name === "AbortError" ? "timeout" : err.message}`);
+            if (attempt === 0) {
+                await new Promise((r) => setTimeout(r, 700));
+                continue;
+            }
+            return { status: "error" }; // timeout / network
         } finally {
             clearTimeout(timer);
         }
-        if (!res.ok) return {};
-        const d = await res.json();
-        if (d.Response === "False") return {};
-        const rt = (d.Ratings || []).find((r) => r.Source === "Rotten Tomatoes");
-        return {
-            imdbRating: d.imdbRating !== "N/A" ? parseFloat(d.imdbRating) : null,
-            imdbVotes: d.imdbVotes !== "N/A" ? d.imdbVotes.replace(/,/g, "") : null,
-            rottenTomatoes: rt?.Value ?? null,
-            metascore: d.Metascore !== "N/A" ? parseInt(d.Metascore, 10) : null,
-        };
-    } catch {
-        return {};
     }
+    return { status: "error" };
+}
+
+// Strict parsers — anything that is not a real value becomes null (never 0, never NaN, never "N/A").
+// OMDb ratings are 1.0–10.0; 0 / negative / >10 / "N/A" are rejected.
+function parseImdbRating(v) {
+    if (typeof v !== "string" && typeof v !== "number") return null;
+    const s = String(v).trim();
+    if (!/^\d+(\.\d+)?$/.test(s)) return null;
+    const n = parseFloat(s);
+    if (!Number.isFinite(n) || n <= 0 || n > 10) return null;
+    return Math.round(n * 10) / 10;
+}
+
+// Votes come as "2,701,947" → "2701947" (string, same shape the frontend already parses). "N/A" / junk → null.
+function parseImdbVotes(v) {
+    if (typeof v !== "string" && typeof v !== "number") return null;
+    const s = String(v).replace(/,/g, "").trim();
+    if (!/^\d+$/.test(s) || /^0+$/.test(s)) return null;
+    return s.replace(/^0+(?=\d)/, "");
+}
+
+// Title-level IMDb/RT/Metascore via OMDb (optional — needs OMDB_API_KEY in .env).
+// Returned fields are null when OMDb had no usable value. `status` tells callers whether OMDb actually answered —
+// metadataStore uses it so a failed call never overwrites a previously cached valid rating.
+async function fetchOmdbRatings(imdbId) {
+    if (!imdbId) return { status: "invalid" };
+    const r = await omdbRequest({ i: imdbId });
+    if (r.status !== "ok") return { status: r.status };
+    const d = r.data;
+    const rt = (Array.isArray(d.Ratings) ? d.Ratings : []).find((x) => x && x.Source === "Rotten Tomatoes");
+    const ms = parseInt(d.Metascore, 10);
+    return {
+        status: "ok",
+        imdbRating: parseImdbRating(d.imdbRating),
+        imdbVotes: parseImdbVotes(d.imdbVotes),
+        rottenTomatoes: rt?.Value && rt.Value !== "N/A" ? rt.Value : null,
+        metascore: Number.isFinite(ms) ? ms : null,
+    };
+}
+
+// One season of a series → [{ episode, rating, imdbId }]. Matching key is the EPISODE NUMBER OMDb reports
+// (never the title). OMDb's season list carries imdbRating + imdbID per episode but NOT votes — see fetchOmdbEpisodeVotes.
+// status "invalid" = OMDb has no such series/season (cacheable as "nothing here"); "error"/"limit" = try again later.
+async function fetchOmdbSeason(seriesImdbId, seasonNumber) {
+    if (!seriesImdbId || !Number.isInteger(seasonNumber) || seasonNumber < 0) return { status: "invalid", episodes: [] };
+    const r = await omdbRequest({ i: seriesImdbId, Season: seasonNumber });
+    if (r.status !== "ok") return { status: r.status, episodes: [] };
+    const list = Array.isArray(r.data.Episodes) ? r.data.Episodes : null;
+    if (!list) return { status: "invalid", episodes: [] };
+    // Guard against OMDb answering for a different season than asked.
+    if (r.data.Season != null && parseInt(r.data.Season, 10) !== seasonNumber) return { status: "invalid", episodes: [] };
+    const seen = new Set();
+    const episodes = [];
+    for (const e of list) {
+        const num = parseInt(e?.Episode, 10);
+        if (!Number.isInteger(num) || num < 0 || seen.has(num)) continue; // unusable or duplicate episode number
+        seen.add(num);
+        episodes.push({ episode: num, rating: parseImdbRating(e.imdbRating), imdbId: /^tt\d+$/.test(e.imdbID || "") ? e.imdbID : null });
+    }
+    return { status: "ok", episodes };
+}
+
+// Votes (and a fallback rating) for ONE episode by its own imdbID. The response is checked against the requested
+// series / season / episode so a wrong answer can never be attached to the wrong cell.
+async function fetchOmdbEpisodeVotes(episodeImdbId, expect = {}) {
+    if (!/^tt\d+$/.test(episodeImdbId || "")) return { status: "invalid" };
+    const r = await omdbRequest({ i: episodeImdbId });
+    if (r.status !== "ok") return { status: r.status };
+    const d = r.data;
+    if (expect.seriesImdbId && d.seriesID && d.seriesID !== expect.seriesImdbId) return { status: "invalid" };
+    if (expect.season != null && d.Season != null && parseInt(d.Season, 10) !== expect.season) return { status: "invalid" };
+    if (expect.episode != null && d.Episode != null && parseInt(d.Episode, 10) !== expect.episode) return { status: "invalid" };
+    return { status: "ok", rating: parseImdbRating(d.imdbRating), imdbVotes: parseImdbVotes(d.imdbVotes) };
 }
 
 // NULL FIX: TMDB sometimes sends null/empty for name, character, job,
@@ -628,24 +819,9 @@ function buildMovieTitleCandidates(title, part) {
     return [`${title} Chapter ${part}`, `${title} Part ${part}`, title];
 }
 
-// ADDED: getSeasonDetails() itself still returns `seasonNumber` — that's the
-// right, generic behavior for a "get details of season N" function, and
-// anything else calling it directly (e.g. grouper.js building the
-// per-season `seasons: {"1": {...}, "2": {...}}` map) is untouched and still
-// gets the full object exactly as before.
-//
-// The ONLY duplicate was here: lookupMetadata attaches a SINGLE season's
-// details directly onto the metadata object as `metadata.seasonDetails`
-// (used when a filename parses to one specific season), sitting right next
-// to the already-keyed `seasons` object elsewhere in the same response —
-// `seasonNumber` inside `seasonDetails` was just repeating what's already
-// the outer `seasons` object's own key. Stripped only at this one attach
-// point, in all 3 places lookupMetadata does this (anime, series, cross-type
-// movie→series fallback).
-function _seasonDetailsWithoutNumber(seasonDetails) {
-    const { seasonNumber: _drop, ...rest } = seasonDetails;
-    return rest;
-}
+// NOTE: `metadata.seasonDetails` (a single season's TMDB details attached to the series entry) was removed.
+// It duplicated the per-season data that grouper.js already builds into `seasons`. getSeasonDetails() is
+// unchanged — grouper.js and the lazy /api/metadata/tv/:id/season/:n endpoint still call it.
 
 // ─── Candidate matching (v20) ─────────────────────────────────────────────────
 // Replaces "take the best-scoring result no matter how bad" with a validated
@@ -742,9 +918,13 @@ function _similarityDetail(query, candidate) {
     if (qn && rn && qn !== rn) return { sim: 0, kind: "none" };
     const qs = new Set(qa);
     const rs = new Set(ra);
+    // "Deadpool Wolverine" (file name, "&" dropped) vs "Deadpool & Wolverine" (TMDB): the connector "and" is not evidence either way,
+    // so it is left out of the overlap score only. Exact match, containment and number rules above/below are untouched.
+    const qc = new Set(qa.filter((t) => t !== "and"));
+    const rc = new Set(ra.filter((t) => t !== "and"));
     let shared = 0;
-    for (const w of qs) if (rs.has(w)) shared++;
-    const overlap = shared / Math.max(qs.size, rs.size);
+    for (const w of qc) if (rc.has(w)) shared++;
+    const overlap = qc.size && rc.size ? shared / Math.max(qc.size, rc.size) : 0;
 
     // Containment: one title is the START of the other ("Anime Title" vs
     // "Anime Title: Subtitle Words", "Hero Name 1" vs "Hero Name"), or the
@@ -1035,7 +1215,7 @@ async function _matchAcross({ kind, queries, year, budget, preferAnimated = fals
 //   throw = TMDB/network/API failure (callers must NOT cache; unchanged)
 
 async function lookupMetadata(parsed) {
-    const { title, type, season } = parsed;
+    const { title, type } = parsed;
     // A title that IS the number ("1923", "1883", "2012") was also read as the release year; that is not a year signal,
     // and would reject the real show (1923 premiered in 2022). Any other title keeps its parsed year.
     const year = String(title || "").trim() === String(parsed.year) ? undefined : parsed.year;
@@ -1047,12 +1227,6 @@ async function lookupMetadata(parsed) {
 
     const budget = _newBudget();
     budget.languages = !parsed.dualAudio && !parsed.multiAudio && Array.isArray(parsed.languages) && parsed.languages.length === 1 ? parsed.languages[0] : null;
-    const attachSeason = async (details, tmdbId) => {
-        if (Number.isInteger(season) && season > 0) {
-            details.seasonDetails = _seasonDetailsWithoutNumber(await getSeasonDetails(tmdbId, season));
-        }
-        return details;
-    };
     const tvQueries = _buildQueries(parsed, false);
     const movieQueries = _buildQueries(parsed, true);
 
@@ -1062,7 +1236,7 @@ async function lookupMetadata(parsed) {
         if (tv.best) {
             const details = await getTVDetails(tv.best.result.id);
             details.type = "anime";
-            return await attachSeason(details, tv.best.result.id);
+            return details;
         }
         if (tv.ambiguous) return null;
         const mv = await _matchAcross({ kind: "movie", queries: tvQueries, year, budget, preferAnimated: true });
@@ -1074,7 +1248,7 @@ async function lookupMetadata(parsed) {
     // ── Series ────────────────────────────────────────────────────────────────
     if (type === "series") {
         const tv = await _matchAcross({ kind: "tv", queries: tvQueries, year, budget });
-        if (tv.best) return await attachSeason(await getTVDetails(tv.best.result.id), tv.best.result.id);
+        if (tv.best) return await getTVDetails(tv.best.result.id);
         if (tv.ambiguous) return null;
 
         // The year can be PART OF THE SHOW'S TITLE ("Show 1992", "Show 1988"): try "Title YYYY" as a TV title before
@@ -1083,7 +1257,7 @@ async function lookupMetadata(parsed) {
             const ty = await _matchAcross({ kind: "tv", queries: [{ q: `${String(title).trim()} ${year}`, trust: 1 }], year: null, budget, strict: true });
             if (ty.best) {
                 console.log(`[TMDB] series title includes the year: "${title} ${year}"`);
-                return await attachSeason(await getTVDetails(ty.best.result.id), ty.best.result.id);
+                return await getTVDetails(ty.best.result.id);
             }
             if (ty.ambiguous) return null;
         }
@@ -1111,7 +1285,7 @@ async function lookupMetadata(parsed) {
                 console.log(
                     `[TMDB] type conflict: movie "${mv.best.result.title}" (score ${mv.best.final.toFixed(2)}) vs near-exact TV "${tvCheck.best.result.name}" id=${tvCheck.best.result.id} — resolved as series`,
                 );
-                return await attachSeason(await getTVDetails(tvCheck.best.result.id), tvCheck.best.result.id);
+                return await getTVDetails(tvCheck.best.result.id);
             }
         }
         return await getMovieDetails(mv.best.result.id);
@@ -1122,7 +1296,7 @@ async function lookupMetadata(parsed) {
     const tv = await _matchAcross({ kind: "tv", queries: tvQueries.slice(0, 2), year, budget, strict: true });
     if (tv.best) {
         console.log(`[TMDB] cross-type: movie → series for "${title}"`);
-        return await attachSeason(await getTVDetails(tv.best.result.id), tv.best.result.id);
+        return await getTVDetails(tv.best.result.id);
     }
 
     console.log(`[TMDB] no match: "${title}" (${type})`);
@@ -1664,7 +1838,13 @@ function _presentAsRelease(d, qualifier, fileYear) {
     if (typeof d.title === "string" && d.title && !qRe.test(d.title)) d.title = `${d.title} ${qualifier}`;
     d.year = fileYear;
     const rv = d.releaseVerification;
-    const dates = rv && rv.status === "evidence_found" && Array.isArray(rv.evidence) ? rv.evidence.map((e) => e && e.date).filter(Boolean).sort() : [];
+    const dates =
+        rv && rv.status === "evidence_found" && Array.isArray(rv.evidence)
+            ? rv.evidence
+                  .map((e) => e && e.date)
+                  .filter(Boolean)
+                  .sort()
+            : [];
     if (dates.length) d.releaseDate = dates[0];
     return d;
 }
@@ -1795,6 +1975,29 @@ async function getVideosFor(tmdbId, mediaType) {
     return { trailer, trailerPublishedAt: trailerVideo?.publishedAt || videos[0]?.publishedAt || null, videos };
 }
 
+// ============================================================================
+// ─── Type correction from the matched record ─────────────────────────────────
+// ============================================================================
+// The file name decides the first guess of the type, but many episodic files carry no anime marker and were
+// stored as "series" even though the matched TMDB record is Japanese animation. The record is the better
+// evidence: genre "Animation" AND (original language "ja" OR origin country "JP") → type "anime".
+// Applies to TV records only; movie records keep their type. A record already typed "anime" is untouched.
+function _isAnimeRecord(rec) {
+    if (!rec || rec.type !== "series") return false;
+    const animated = Array.isArray(rec.genres) && rec.genres.some((g) => String(g).toLowerCase() === "animation");
+    if (!animated) return false;
+    const japaneseLang = typeof rec.language === "string" && rec.language.toLowerCase() === "ja";
+    const japaneseOrigin = Array.isArray(rec.originCountries) && rec.originCountries.includes("JP");
+    return japaneseLang || japaneseOrigin;
+}
+
+const _typeCorrectionPrevLookup = lookupMetadata;
+lookupMetadata = async function (parsed) {
+    const result = await _typeCorrectionPrevLookup(parsed);
+    if (_isAnimeRecord(result)) result.type = "anime";
+    return result;
+};
+
 module.exports = {
     lookupMetadata,
     searchMovie,
@@ -1806,7 +2009,18 @@ module.exports = {
     discoverByCompany,
     getVideosFor,
     fetchReviewIds, // all current TMDB review ids of one title (see fetchReviews above)
+    fetchReviewsFull, // full review objects for reviewStore.importReviews (null = TMDB unreachable / no key)
+    fetchTitleLogo, // title logo URL for the Home cards (null = none, throws when TMDB is unreachable)
+    isTmdbConfigured, // is a TMDB key available right now?
     tmdbFetch, // server-side TMDB proxy (metadataController.getTmdbItem)
+    // OMDb layer (IMDb title + season/episode ratings) — consumed by metadataStore.js
+    fetchOmdbRatings,
+    fetchOmdbSeason,
+    fetchOmdbEpisodeVotes,
+    isOmdbConfigured,
+    isOmdbPaused,
+    parseImdbRating, // (exported for tests)
+    parseImdbVotes, // (exported for tests)
     verifyReleaseQualifier, // v24: conservative re-release evidence check (see release-qualifier layer)
     _settleDedicatedRecord, // v24 (exported for tests)
 };

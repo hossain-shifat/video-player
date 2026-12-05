@@ -14,7 +14,20 @@ require("dotenv").config();
 // Reorganise server/data into folders BEFORE any store loads its file (idempotent, never overwrites, backs up first).
 require("./utils/system/dataMigration").run();
 
+// ─── Configuration manager (see config/configManager.js) ───────────────────────
+// Resolves env + the encrypted dashboard store into process.env BEFORE any service loads, so every module
+// below keeps reading the variable names it always read. Everything from here to the end of the file runs
+// inside this async boot function because init() talks to the database.
+(async () => {
+await require("./config/configManager").init();
+if (require("./config/configManager").status().restartNeeded) {
+    // First run: FLUX just generated its database client. One clean restart (the supervisor does it by itself).
+    console.log("[Setup] Database client prepared — restarting once…");
+    process.exit(75);
+}
+
 const express = require("express");
+require("./utils/system/routeRegistry"); // must load before the first app.use(path, …): records mount paths for the endpoint registry (Express 5)
 const cors = require("cors");
 const path = require("path");
 const fs = require("fs");
@@ -45,6 +58,10 @@ const { startReviewScheduler, stopReviewScheduler, flushReviews, freezeReviews }
 const { startStorageMonitor, stopStorageMonitor } = require("./utils/system/storageMonitor");
 const notificationService = require("./services/notificationService");
 const { startAccountPurgeScheduler, stopAccountPurgeScheduler } = require("./utils/user/userStore");
+const setupRouter = require("./routes/system/setupRoutes"); // PUBLIC while installation is incomplete, 410 afterwards
+const configRouter = require("./routes/system/configRoutes"); // ADMIN only (+ Configuration PIN for sensitive actions)
+const discoveryRoutes = require("./routes/system/discoveryRoutes");
+const originPolicy = require("./utils/system/originPolicy");
 const pushService = require("./services/pushService");
 
 // ─── Auth layer (additive — does not touch existing routers above) ─────────────
@@ -71,20 +88,25 @@ const PORT = process.env.PORT || 5000;
 
 const { version: APP_VERSION } = JSON.parse(fs.readFileSync(path.join(__dirname, "package.json"), "utf-8"));
 
-// ─── CORS ─────────────────────────────────────────────────────────────────────
-const allowedOrigins = (process.env.ALLOWED_ORIGINS || "http://localhost:5173").split(",").map((o) => o.trim());
+// ─── Reverse proxy / forwarded headers ────────────────────────────────────────
+// X-Forwarded-* is honoured ONLY from private-network proxies (Docker / CasaOS / nginx on the LAN) unless
+// TRUST_PROXY says otherwise (a hop count, "loopback", a CIDR list, or false). Direct clients can never spoof it.
+const trustProxy = (process.env.TRUST_PROXY ?? "loopback, linklocal, uniquelocal").trim();
+app.set("trust proxy", /^(false|0|no)$/i.test(trustProxy) ? false : /^\d+$/.test(trustProxy) ? parseInt(trustProxy, 10) : trustProxy);
 
+// ─── CORS ─────────────────────────────────────────────────────────────────────
+// Evaluated per request (utils/system/originPolicy.js): ALLOWED_ORIGINS + the public URL + this server's own
+// addresses, so LAN / Docker / CasaOS access works without editing ALLOWED_ORIGINS and dashboard edits apply live.
 app.use(
     cors({
         origin: (origin, callback) => {
-            if (!origin || allowedOrigins.includes(origin)) callback(null, true);
-            else callback(null, false);
+            callback(null, originPolicy.isOriginAllowed(origin));
         },
         // Needed so the browser stores/sends the HttpOnly device cookie (flux_did). Origins are an
         // explicit allow-list (never "*"), which is what makes credentials safe.
         credentials: true,
         methods: ["GET", "POST", "PATCH", "DELETE", "HEAD", "OPTIONS"],
-        allowedHeaders: ["Content-Type", "Range", "X-Flux-Client", "X-Flux-Profile", "X-Flux-Device", "Authorization", "X-Flux-Stream-Token"],
+        allowedHeaders: ["Content-Type", "Range", "X-Flux-Client", "X-Flux-Profile", "X-Flux-Device", "Authorization", "X-Flux-Stream-Token", "X-Flux-Config-Unlock"], // …-Unlock: Settings PIN token — without it a cross-origin browser blocks every PIN-protected save
         exposedHeaders: ["Content-Range", "Accept-Ranges", "Content-Length", "X-Content-Duration", "ETag"],
     }),
 );
@@ -100,7 +122,7 @@ app.use((req, res, next) => {
         const ms = Date.now() - start;
         if (!req.path.startsWith("/stream/hls") && !/^\/s\/[^/]+\/h\//.test(req.path)) {
             // don't spam HLS segment logs
-            console.log(`[${new Date().toISOString()}] ${req.method} ${req.originalUrl} ${res.statusCode} ${ms}ms`);
+            console.log(`[${new Date().toISOString()}] ${req.method} ${req.originalUrl.replace(/([?&](?:token|access_token|st|key|code)=)[^&#]*/gi, "$1***")} ${res.statusCode} ${ms}ms`); // never print credentials that travel in the URL (SSE / beacon ?token=)
         }
     });
     next();
@@ -129,6 +151,11 @@ app.use("/s", shareRouters.public); // /s/:code[/…] → the link itself (code 
 app.use("/api/ids", idsRouter);
 app.use("/stream/subtitle", subtitleRouter); // data/subtitles files only; everything else falls through to /stream below
 app.use("/stream/start", streamStartRouter); // POST /stream/start/:id — auth-gated stream token
+
+// ─── Setup, configuration & discovery ───────────────────────────────────────────
+app.use("/api/setup", setupRouter); // first-time installation wizard API
+app.use("/api/config", configRouter); // DashSettings API (admin only)
+app.use("/api", discoveryRoutes.create(app)); // GET /api/discovery (public, minimal) · GET /api/system/endpoints (admin)
 
 // ─── Existing routes (auth middleware injected inside each router) ─────────────
 app.use("/api/library", libraryRouter);
@@ -278,6 +305,30 @@ subtitleAdmin.post(
 );
 app.use("/api/subtitle/admin", subtitleAdmin);
 
+// ─── Web app (production) ─────────────────────────────────────────────────────
+// `node flux.js start` and Docker build the React app into web/dist; serving it from here means ONE process, ONE origin:
+// the browser reaches the API on the same address, so there is no backend URL to configure (see web/src/Api/connection.js).
+// In development Vite serves the UI instead, web/dist does not exist and this block is skipped. API paths are never touched.
+const WEB_DIST = process.env.WEB_DIST || path.join(__dirname, "..", "web", "dist");
+if (fs.existsSync(path.join(WEB_DIST, "index.html"))) {
+    app.use(
+        express.static(WEB_DIST, {
+            index: false,
+            maxAge: "1h",
+            setHeaders: (res, file) => {
+                if (/[\\/]assets[\\/]/.test(file)) res.setHeader("Cache-Control", "public, max-age=31536000, immutable"); // hashed file names
+            },
+        }),
+    );
+    app.use((req, res, next) => {
+        if (req.method !== "GET" && req.method !== "HEAD") return next();
+        if (/^\/(api|stream|s|health)(\/|$)/.test(req.path)) return next();
+        if (!req.accepts("html")) return next();
+        res.sendFile(path.join(WEB_DIST, "index.html"));
+    });
+    console.log(`[Web] Serving the built web app from ${WEB_DIST}`);
+}
+
 // ─── 404 / Error ─────────────────────────────────────────────────────────────
 app.use((req, res) => res.status(404).json({ error: "Not found" }));
 // eslint-disable-next-line no-unused-vars
@@ -293,7 +344,8 @@ let _shuttingDown = false;
 async function shutdown(signal) {
     if (_shuttingDown) return;
     _shuttingDown = true;
-    setTimeout(() => process.exit(0), 10000).unref(); // never hang on a stuck cleanup
+    const exitCode = global.__fluxRestartRequested ? 75 : 0; // 75 = "restart me" (supervisor.js / container restart policy)
+    setTimeout(() => process.exit(exitCode), 10000).unref(); // never hang on a stuck cleanup
     console.log(`\n[Server] Received ${signal} — shutting down gracefully...`);
     stopDaemon();
     stopTrailerScheduler();
@@ -332,7 +384,7 @@ async function shutdown(signal) {
     subtitleWorker.stop();
     await transcoderService.killAllSessions();
     console.log("[Server] All transcoding sessions terminated. Bye.");
-    process.exit(0);
+    process.exit(exitCode);
 }
 process.on("SIGTERM", () => shutdown("SIGTERM"));
 process.on("SIGINT", () => shutdown("SIGINT"));
@@ -452,7 +504,7 @@ function safeStart(name, fn) {
 }
 
 // ─── Start ────────────────────────────────────────────────────────────────────
-const server = app.listen(PORT, "0.0.0.0", async () => {
+const server = app.listen(PORT, process.env.SERVER_HOST || "0.0.0.0", async () => {
     console.log(`\n🎬  FLUX Media Server v${APP_VERSION}`);
     console.log(`    http://localhost:${PORT}`);
     console.log(`    Health:  /health`);
@@ -468,10 +520,10 @@ const server = app.listen(PORT, "0.0.0.0", async () => {
     safeStart("hls-cleanup", () => startDaemon());
 
     // Keeps data/trailers.json fresh daily without any frontend request
-    safeStart("trailer-scheduler", () => startTrailerScheduler());
+    safeStart("trailer-scheduler", () => require("./config/configManager").whenInstalled(() => startTrailerScheduler(), "the trailer scheduler"));
 
     // Review system: imports full TMDB reviews into reviews.json every 3 days (local reactions/replies are never touched)
-    safeStart("review-scheduler", () => startReviewScheduler());
+    safeStart("review-scheduler", () => require("./config/configManager").whenInstalled(() => startReviewScheduler(), "the review scheduler"));
 
     // FCM push (no-op + log line if Firebase credentials aren't configured),
     // disk-space alerts, and daily pruning of old notifications / stale devices.
@@ -586,3 +638,7 @@ const server = app.listen(PORT, "0.0.0.0", async () => {
 // Keep-alive timeouts — prevents premature connection drops during chunked streaming
 server.keepAliveTimeout = 65000; // 65s (must be > load balancer/proxy timeout)
 server.headersTimeout = 66000; // slightly higher than keepAliveTimeout
+})().catch((err) => {
+    console.error("[Boot] fatal:", err);
+    process.exit(1);
+});

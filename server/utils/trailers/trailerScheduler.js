@@ -15,6 +15,7 @@
 
 const { rebuildDiscoverTrailers, rebuildLibraryTrailers } = require("../../controllers/trailers/trailerController");
 const trailerStore = require("./trailerStore");
+const { isTmdbConfigured } = require("../../metadata/tmdb");
 
 const MAX_TIMER_MS = 2147483647; // setTimeout/setInterval ceiling (~24.8 days)
 const INTERVAL_MS = Math.min(parseInt(process.env.TRAILER_REFRESH_INTERVAL_MS || String(3 * 24 * 60 * 60 * 1000), 10), MAX_TIMER_MS);
@@ -22,7 +23,21 @@ const INTERVAL_MS = Math.min(parseInt(process.env.TRAILER_REFRESH_INTERVAL_MS ||
 let firstTimer = null;
 let timer = null;
 
+// No TMDB key → nothing is requested. The key is looked at again every 10 minutes (and on every scheduled run), so adding one in
+// Settings starts the trailers by itself — no restart, no request while it is missing.
+let _recheck = null;
 async function runOnce(label) {
+    if (!isTmdbConfigured()) {
+        if (!_recheck) console.log("[Trailers] No TMDB key configured — trailers stay idle until one is set (Settings → Metadata).");
+        clearTimeout(_recheck);
+        _recheck = setTimeout(() => {
+            _recheck = null;
+            runOnce(label);
+        }, 10 * 60 * 1000);
+        _recheck.unref?.();
+        return;
+    }
+    _recheck = null;
     try {
         const [discover, library] = await Promise.all([rebuildDiscoverTrailers(), rebuildLibraryTrailers()]);
         console.log(`[Trailers] ${label} rebuild done — discover=${discover.length} library=${library.length}`);

@@ -366,6 +366,29 @@ async function detect() {
     return _hwCached;
 }
 
+/**
+ * Which encoders actually work on this machine (used by Settings → Streaming). Runs each platform candidate's
+ * real test encode — it can take several seconds — and returns { profileId: boolean }. Does not change the
+ * cached/selected profile.
+ */
+async function probeAll() {
+    const compiled = await getCompiledEncoders();
+    const byPlatform = {
+        win32: [["qsv", checkQSV, "h264_qsv"], ["nvenc", checkNVENC, "h264_nvenc"], ["amf", checkAMF, "h264_amf"]],
+        linux: [["qsv", checkQSV, "h264_qsv"], ["vaapi", checkVAAPI, "h264_vaapi"], ["nvenc", checkNVENC, "h264_nvenc"], ["v4l2m2m", checkV4L2M2M, "h264_v4l2m2m"]],
+        darwin: [["videotoolbox", checkVideoToolbox, "h264_videotoolbox"]],
+    };
+    const out = {};
+    for (const [id, check, enc] of byPlatform[process.platform] || []) {
+        try {
+            out[id] = compiled.has(enc) ? !!(await check()) : false;
+        } catch {
+            out[id] = false;
+        }
+    }
+    return out;
+}
+
 /** Force re-detection on next call. */
 function invalidate() {
     _hwCached = null;
@@ -1150,6 +1173,7 @@ async function getSysInfoRoute(req, res) {
 module.exports = {
     // HW accel core
     detect,
+    probeAll,
     invalidate,
     getFFmpegHWDecodeArgs,
     PROFILES,

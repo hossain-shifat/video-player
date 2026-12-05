@@ -15,15 +15,12 @@
  */
 
 import axios from "axios";
+import { getApiBase } from "./connection";
+import { rewritePath } from "./endpoints";
 
-const ENV_API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
-
-// Opened over HTTPS (Tailscale / ngrok / reverse proxy)? Then a plain-http LAN API URL
-// is blocked as mixed content and isn't reachable from outside anyway, so call the API
-// on the SAME origin with relative URLs and let the proxy forward /api, /auth, /stream.
-// Opened over plain http (LAN) → behaves exactly as before.
-const PAGE_IS_HTTPS = typeof window !== "undefined" && window.location.protocol === "https:";
-const BASE_URL = PAGE_IS_HTTPS && !ENV_API_URL.startsWith("https://") ? "" : ENV_API_URL;
+// Where the backend lives is no longer configured here. connection.js discovers it (same origin → remembered →
+// VITE_API_URL → page host:port), proves it with GET /api/discovery and keeps getApiBase() current; endpoints.js
+// maps mount prefixes to what the running server reports. This file only consumes them.
 
 // ─── Stream token (issued by POST /stream/start/:id) ──────────────────────────
 // <video>, <track> and <img> requests cannot send an Authorization header, so URLs for the
@@ -40,7 +37,8 @@ export function withStreamToken(url, token = _streamToken) {
     if (!token || !url || /[?&]st=/.test(url)) return url;
     return `${url}${url.includes("?") ? "&" : "?"}st=${encodeURIComponent(token)}`;
 }
-export { BASE_URL as API_BASE_URL };
+// Live binding: always the CURRENT discovered base ("" = same origin).
+export { API_BASE as API_BASE_URL } from "./connection";
 
 // ─── Auth provider registration ───────────────────────────────────────────────
 let _getToken = null;
@@ -92,7 +90,7 @@ function getDeviceSecret() {
 }
 
 export const axiosInstance = axios.create({
-    baseURL: BASE_URL,
+    baseURL: getApiBase(),
     timeout: 30_000,
     withCredentials: true, // lets the browser keep/send the HttpOnly device cookie (CORS allows credentials)
     headers: {
@@ -101,6 +99,8 @@ export const axiosInstance = axios.create({
 });
 
 axiosInstance.interceptors.request.use((config) => {
+    config.baseURL = getApiBase(); // follows re-discovery (server moved, network changed) with no page reload
+    if (typeof config.url === "string") config.url = rewritePath(config.url);
     const token = _getToken ? _getToken() : null;
     if (token) {
         config.headers.Authorization = `Bearer ${token}`;
@@ -192,14 +192,14 @@ export const api = {
     patch: (path, body, opts = {}) => request(path, { method: "patch", data: body }, opts),
     delete: (path, opts = {}) => request(path, { method: "delete" }, opts),
 
-    streamUrl: (id) => `${BASE_URL}/stream/video/${id}`,
-    subtitleUrl: (encoded) => withStreamToken(`${BASE_URL}/stream/subtitle/${encoded}`),
-    streamStartUrl: (id) => `${BASE_URL}/stream/start/${id}`,
+    streamUrl: (id) => `${getApiBase()}${rewritePath("/stream/video")}/${id}`,
+    subtitleUrl: (encoded) => withStreamToken(`${getApiBase()}${rewritePath("/stream/subtitle")}/${encoded}`),
+    streamStartUrl: (id) => `${getApiBase()}${rewritePath("/stream/start")}/${id}`,
 
     /**
      * thumbnailUrl — points an <img> straight at the on-demand ffmpeg
      * frame-extraction route. clientId is required AS A QUERY PARAM
      * (not a header) because <img> tags can't set custom headers.
      */
-    thumbnailUrl: (id, time, clientId) => `${BASE_URL}/api/media/${id}/thumbnail?time=${Math.max(0, Math.round(time || 0))}${clientId ? `&clientId=${encodeURIComponent(clientId)}` : ""}`,
+    thumbnailUrl: (id, time, clientId) => `${getApiBase()}${rewritePath("/api/media")}/${id}/thumbnail?time=${Math.max(0, Math.round(time || 0))}${clientId ? `&clientId=${encodeURIComponent(clientId)}` : ""}`,
 };

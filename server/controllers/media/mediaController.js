@@ -11,7 +11,7 @@ const { getMetadata, getCached } = require("../../metadata/metadataStore");
 const { groupMedia } = require("../../utils/media/grouper");
 const { getPermission } = require("../../utils/user/permissionsStore");
 const { probe } = require("../../utils/media/ffprobe");
-const { searchSubtitles, downloadSubtitle, LANG_LABEL } = require("../../services/subDLService");
+const { isConfigured: subtitleProviderConfigured, searchSubtitles, downloadSubtitle, LANG_LABEL } = require("../../services/subDLService");
 const subtitleStore = require("../../utils/subtitles/subtitleStore");
 const subtitleWorker = require("../../utils/subtitles/subtitleWorker");
 
@@ -486,6 +486,7 @@ async function searchOnlineSubtitles(req, res) {
             .map((l) => l.trim().toLowerCase())
             .filter(Boolean);
 
+        if (!subtitleProviderConfigured()) return res.status(503).json({ error: "Online subtitle search is not set up — add a SubSource API key in Settings → Metadata.", code: "SUBTITLES_NOT_CONFIGURED" });
         const result = await searchSubtitles({
             title,
             year,
@@ -523,6 +524,7 @@ async function downloadOnlineSubtitle(req, res) {
 
         const { url: subtitleUrl, lang = "en" } = req.body || {};
         if (!subtitleUrl) return res.status(400).json({ error: "url is required" });
+        if (!subtitleProviderConfigured()) return res.status(503).json({ error: "Online subtitle download is not set up — add a SubSource API key in Settings → Metadata.", code: "SUBTITLES_NOT_CONFIGURED" });
 
         // Download → VALIDATE (duration / cue density / cue length / encoding) → only then store in
         // data/subtitles/<hash16>/<language>/subtitle.<ext>. A subtitle that does not look like a real one

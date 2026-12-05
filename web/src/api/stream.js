@@ -6,9 +6,12 @@
  * user is told "approval required"), then talks to the stream routes.
  */
 
-import { axiosInstance, getAuthToken, setStreamToken, getStreamToken, withStreamToken, API_BASE_URL } from "./client";
+import { axiosInstance, getAuthToken, setStreamToken, getStreamToken, withStreamToken } from "./client";
+import { getApiBase, isApiUrl } from "./connection";
+import { rewritePath } from "./endpoints";
 
-const BASE = import.meta.env.VITE_API_URL || "http://localhost:5000";
+// Backend address comes from connection.js (auto-discovered) — read at call time, never captured at import.
+const base = () => getApiBase();
 const CLIENT_ID_KEY = "flux_client_id";
 
 // ─── Auth for stream requests made with plain fetch() ─────────────────────────
@@ -27,7 +30,7 @@ function installStreamFetchAuth() {
     const original = window.fetch.bind(window);
     window.fetch = (input, init = {}) => {
         const url = typeof input === "string" ? input : input?.url || "";
-        const ours = url.startsWith(BASE) || url.startsWith(API_BASE_URL) || url.startsWith("/stream/");
+        const ours = isApiUrl(url) || url.startsWith("/stream/");
         if (ours && (PROTECTED_FETCH.test(url) || SUBTITLE_FETCH.test(url))) {
             const headers = new Headers(init.headers || (typeof input !== "string" ? input.headers : undefined));
             if (PROTECTED_FETCH.test(url)) {
@@ -130,7 +133,7 @@ export async function resolvePlayback(mediaId, opts = {}) {
     if (opts.forceTranscode) qs.set("transcode", "1");
     if (opts.maxHeight) qs.set("maxHeight", String(opts.maxHeight));
 
-    const res = await fetch(`${BASE}/stream/video/${encodeURIComponent(mediaId)}?${qs}`, {
+    const res = await fetch(`${base()}${rewritePath("/stream/video")}/${encodeURIComponent(mediaId)}?${qs}`, {
         headers: { "X-Flux-Client": clientId },
     });
 
@@ -156,7 +159,7 @@ export async function resolvePlayback(mediaId, opts = {}) {
     }
 
     // HLS — backend returns relative hlsUrl e.g. /stream/hls/<id>/index.m3u8
-    const hlsUrl = data.hlsUrl?.startsWith("http") ? data.hlsUrl : `${BASE}${data.hlsUrl}`;
+    const hlsUrl = data.hlsUrl?.startsWith("http") ? data.hlsUrl : `${base()}${data.hlsUrl}`;
 
     return {
         mode: "hls",
@@ -215,7 +218,7 @@ export async function heartbeatSession(sessionId, positionSec = 0, clientId) {
     if (!sessionId) return null;
     const cid = clientId || getOrCreateClientId();
     try {
-        const res = await fetch(`${BASE}/stream/sessions/${sessionId}/ping`, {
+        const res = await fetch(`${base()}${rewritePath("/stream")}/sessions/${sessionId}/ping`, {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
@@ -240,7 +243,7 @@ export async function heartbeatSession(sessionId, positionSec = 0, clientId) {
 export function stopSession(sessionId, clientId) {
     if (!sessionId) return Promise.resolve();
     const cid = clientId || getOrCreateClientId();
-    return fetch(`${BASE}/stream/sessions/${sessionId}`, {
+    return fetch(`${base()}${rewritePath("/stream")}/sessions/${sessionId}`, {
         method: "DELETE",
         headers: { "X-Flux-Client": cid },
         keepalive: true,
@@ -261,7 +264,7 @@ export function stopSession(sessionId, clientId) {
 export async function getMediaInfoFallback(mediaId) {
     if (!mediaId) return null;
     try {
-        const res = await fetch(`${BASE}/stream/mediainfo/${encodeURIComponent(mediaId)}`);
+        const res = await fetch(`${base()}${rewritePath("/stream")}/mediainfo/${encodeURIComponent(mediaId)}`);
         if (!res.ok) return null;
         return await res.json();
     } catch {

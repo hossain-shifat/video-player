@@ -42,6 +42,17 @@ export const deleteReply = (replyId) => api.delete(`/api/reviews/replies/${reply
 
 export const reactToReply = (replyId, type) => api.post(`/api/reviews/replies/${replyId}/react`, { type });
 
+// ─── Episode rating (FLUX rating of one episode) ─────────────────────────────
+
+/** GET → { count, average (/10, 1 decimal | null), histogram [1…10], mine: { rating, tags, content, updatedAt } | null } */
+export const getEpisodeRating = (tmdbId, season, episode) => api.get(`/api/reviews/episode/${tmdbId}/${season}/${episode}`);
+
+/** POST { rating: 1-10, tags?: string[], content?: string } → same shape as the GET */
+export const saveEpisodeRating = (tmdbId, season, episode, body) => api.post(`/api/reviews/episode/${tmdbId}/${season}/${episode}`, body);
+
+/** DELETE → same shape as the GET (mine = null) */
+export const deleteEpisodeRating = (tmdbId, season, episode) => api.delete(`/api/reviews/episode/${tmdbId}/${season}/${episode}`);
+
 // ─── Home page rows ──────────────────────────────────────────────────────────
 
 /** GET → { total, items: [{ id, author, avatar, rating, content, createdAt, likes, comments, media }] } */

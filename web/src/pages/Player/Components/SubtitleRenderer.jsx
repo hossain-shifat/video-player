@@ -5,7 +5,7 @@ import { lockGesture, unlockGesture } from "../Utils/GestureLock";
 // Backend base URL — subtitle URLs from the API are relative paths like
 // /stream/subtitle/embedded/... and must be absolutified before fetch.
 // Without this, the browser hits the Vite dev server which returns index.html.
-const BACKEND = import.meta.env.VITE_API_URL || "http://localhost:5000";
+import { getApiBase } from "../../../Api/connection"; // resolved at call time: same origin by default, never a hard-coded localhost
 
 function absoluteUrl(url) {
     if (!url) return url;
@@ -13,7 +13,7 @@ function absoluteUrl(url) {
     // and data: URLs may also appear — neither should get BACKEND prefixed,
     // or fetch() 404s against the dev server instead of reading the blob.
     if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("blob:") || url.startsWith("data:")) return url;
-    return `${BACKEND}${url}`;
+    return `${getApiBase()}${url}`;
 }
 
 // ─── Parsers ─────────────────────────────────────────────────────────────────

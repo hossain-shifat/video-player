@@ -1,0 +1,17 @@
+# FLUX on Docker / CasaOS:   docker compose up -d      → open http://<server-ip>:5000  (the setup wizard starts by itself)
+services:
+  flux:
+    build: .
+    container_name: flux
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    environment:
+      TZ: UTC
+      # Optional — everything below can also be set later in the dashboard (Settings):
+      # SERVER_BASE_URL: https://flux.example.com
+      # TRUST_PROXY: "1"
+    volumes:
+      - ./flux-data:/app/server/data        # database, keys, settings, caches — back this up
+      - ./flux-temp:/app/temp               # HLS transcode scratch space
+      - /path/to/your/media:/media:ro       # ← your media folder(s); add them as libraries inside FLUX as /media/...

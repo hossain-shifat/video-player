@@ -6,7 +6,7 @@ import { HISTORY_KEYS } from "../Query/useHistory";
 
 // FIX: Never save ephemeral HLS session URLs. Build a stable /stream/video/:id
 // URL from the mediaId so history links survive server restarts.
-const BASE = import.meta.env.VITE_API_URL || "http://localhost:5000";
+import { getApiBase } from "../../Api/connection"; // resolved at call time: same origin by default, never a hard-coded localhost
 
 // REMOVED: RESUME_MIN_WAIT_MS fixed timer. Replaced with real readiness
 // checks (video.buffered covering the target position + video.readyState)
@@ -295,7 +295,7 @@ export function useProgress({
     }, [streamUrl, videoRef, sessionTimeOffsetRef, getAbsoluteCurrentTime]); // streamUrl flip null→url triggers re-run
 
     // FIX: stable stream URL — never use ephemeral HLS session URL
-    const stableStreamUrl = mediaId ? `${BASE}/stream/video/${encodeURIComponent(mediaId)}` : null;
+    const stableStreamUrl = mediaId ? `${getApiBase()}/stream/video/${encodeURIComponent(mediaId)}` : null;
 
     const buildPayload = useCallback(
         (time, duration) => ({
@@ -585,8 +585,8 @@ export function useProgress({
             // sendBeacon cannot set custom headers.
             const qs = new URLSearchParams();
             if (token) qs.set("token", token);
-            navigator.sendBeacon(`${BASE}/api/watchtime/${mediaId}?${qs}`, new Blob([JSON.stringify(payload)], { type: "text/plain" }));
-            const beaconUrl = `${BASE}/api/history/${mediaId}?${qs}`;
+            navigator.sendBeacon(`${getApiBase()}/api/watchtime/${mediaId}?${qs}`, new Blob([JSON.stringify(payload)], { type: "text/plain" }));
+            const beaconUrl = `${getApiBase()}/api/history/${mediaId}?${qs}`;
             const blob = new Blob([JSON.stringify(payload)], { type: "text/plain" });
             const sent = navigator.sendBeacon(beaconUrl, blob);
 
@@ -651,8 +651,8 @@ export function useProgress({
             // sendBeacon cannot set custom headers.
             const qs = new URLSearchParams();
             if (token) qs.set("token", token);
-            navigator.sendBeacon(`${BASE}/api/watchtime/${mediaId}?${qs}`, new Blob([JSON.stringify(payload)], { type: "text/plain" }));
-            const beaconUrl = `${BASE}/api/history/${mediaId}?${qs}`;
+            navigator.sendBeacon(`${getApiBase()}/api/watchtime/${mediaId}?${qs}`, new Blob([JSON.stringify(payload)], { type: "text/plain" }));
+            const beaconUrl = `${getApiBase()}/api/history/${mediaId}?${qs}`;
             const blob = new Blob([JSON.stringify(payload)], { type: "text/plain" });
             const sent = navigator.sendBeacon(beaconUrl, blob);
 

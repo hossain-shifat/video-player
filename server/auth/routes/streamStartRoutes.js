@@ -22,7 +22,7 @@ const crypto = require("crypto");
 const prisma = require("../prismaClient");
 const { requirePlaybackAccess, requireMediaAccess, STREAM_COOKIE } = require("../middleware/requirePlaybackAccess");
 
-const BASE_URL = process.env.SERVER_BASE_URL || `http://localhost:${process.env.PORT || 5000}`;
+const { publicBaseUrl } = require("../../utils/system/originPolicy"); // live: SERVER_BASE_URL, else the address the client really used
 const STREAM_TOKEN_TTL_MS = 4 * 60 * 60 * 1000; // 4 hours
 const MAX_TOKENS_PER_SESSION = 20;
 
@@ -55,8 +55,8 @@ router.post("/:id", requireMediaAccess, async (req, res) => {
         res.cookie(STREAM_COOKIE, token, { httpOnly: true, sameSite: "lax", secure, path: "/stream", maxAge: STREAM_TOKEN_TTL_MS });
 
         res.json({
-            streamUrl: `${BASE_URL}/stream/video/${encodeURIComponent(mediaId)}?st=${token}`,
-            hlsUrl: `${BASE_URL}/stream/transcode/${encodeURIComponent(mediaId)}?st=${token}`,
+            streamUrl: `${publicBaseUrl(req)}/stream/video/${encodeURIComponent(mediaId)}?st=${token}`,
+            hlsUrl: `${publicBaseUrl(req)}/stream/transcode/${encodeURIComponent(mediaId)}?st=${token}`,
             streamToken: token,
             mediaId,
             expiresAt: expiresAt.toISOString(),

@@ -35,6 +35,8 @@ import {
 import { useApi } from "../../../Context/apiContext";
 import { useSeasonDetail } from "../../../Hooks/Query/useMedia";
 import { useHistory } from "../../../Hooks/Query/useHistory";
+import { useEpisodeRating, useEpisodeRatingMutations } from "../../../Hooks/Query/useReviews";
+import { useAuth } from "../../../Auth/AuthContext";
 import { getMediaById } from "../../../Api";
 import { api } from "../../../Api/client";
 import MediaDetailsSkeleton from "../../../Components/Media/MediaDetailsSkeleton";
@@ -597,7 +599,7 @@ function ReleaseCountdown({ t }) {
 }
 
 // ─── Ratings section ──────────────────────────────────────────────────────────
-function RatingsSection({ ratings, imdbId }) {
+function RatingsSection({ ratings }) {
     if (!ratings) return null;
     const { tmdb, tmdbVotes, imdb, imdbVotes, rottenTomatoes, metascore } = ratings;
     if (!tmdb && !imdb && !rottenTomatoes && !metascore) return null;
@@ -621,11 +623,7 @@ function RatingsSection({ ratings, imdbId }) {
                     </div>
                 )}
                 {imdb != null && (
-                    <a
-                        href={imdbId ? `https://www.imdb.com/title/${imdbId}` : undefined}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex items-center gap-3 bg-base-200 rounded-xl px-4 py-3 border border-white/5 min-w-7.5rem hover:border-[#f5c518]/30 transition-colors no-underline">
+                    <div className="flex items-center gap-3 bg-base-200 rounded-xl px-4 py-3 border border-white/5 min-w-7.5rem">
                         <div className="w-8 h-8 rounded-lg bg-[#f5c518]/10 flex items-center justify-center shrink-0">
                             <span className="text-[9px] font-black text-[#f5c518] leading-none">IMDb</span>
                         </div>
@@ -637,7 +635,7 @@ function RatingsSection({ ratings, imdbId }) {
                             </p>
                             {imdbVotes && <p className="text-[10px] text-base-content/66 mt-0.5">{fmtVotes(parseInt(imdbVotes, 10))} votes</p>}
                         </div>
-                    </a>
+                    </div>
                 )}
                 {rottenTomatoes && (
                     <div className="flex items-center gap-3 bg-base-200 rounded-xl px-4 py-3 border border-white/5 min-w-7.5rem">
@@ -668,6 +666,622 @@ function RatingsSection({ ratings, imdbId }) {
                 )}
             </div>
         </section>
+    );
+}
+
+// ─── Episode Rating (series only) ─────────────────────────────────────────────
+// Layout follows the reference image: summary cards, season × episode grid (fixed-size cells), legend and a
+// selected-episode / season-snapshot column. Everything is read from the backend `seasons` object — nothing is fetched
+// from OMDb here and no season average is calculated in React:
+//   IMDb source:  seasons[n].rating · episodes[].rating · episodes[].imdbVotes   (OMDb)
+//   TMDB source:  seasons[n].tmdbRating · episodes[].tmdbRating                  (original TMDB values, kept by the backend)
+// `seasons[n].rating === undefined` means "OMDb data not loaded yet"; `null` means "loaded, nothing usable".
+// Rating tiers live in ONE place (RATING_TIERS) — cell colours, legend, average bars and badges all read it.
+const RATING_TIERS = [
+    { min: 9.7, label: "Absolute Cinema", color: "#0a95f5", dot: "rgba(0,0,0,0.65)" },
+    { min: 9.0, label: "Awesome", color: "#0f6b30", dot: "rgba(255,255,255,0.9)" },
+    { min: 8.0, label: "Great", color: "#1db35a", dot: "rgba(255,255,255,0.9)" },
+    { min: 7.0, label: "Good", color: "#e0a712", dot: "rgba(255,255,255,0.9)" },
+    { min: 6.0, label: "Average", color: "#ee7d22", dot: "rgba(255,255,255,0.9)" },
+    { min: 5.0, label: "Bad", color: "#e8474a", dot: "rgba(255,255,255,0.9)" },
+    { min: -Infinity, label: "Garbage", color: "#7a1d2b", dot: "rgba(255,255,255,0.9)" },
+];
+
+function ratingTier(r) {
+    return typeof r === "number" && Number.isFinite(r) ? RATING_TIERS.find((t) => r >= t.min) : null;
+}
+
+// "9.7+", "9.0 – 9.6", … "below 5.0" — derived from RATING_TIERS so it can never drift from the colours.
+function tierRangeLabel(i) {
+    const t = RATING_TIERS[i];
+    if (t.min === -Infinity) return `below ${RATING_TIERS[i - 1].min.toFixed(1)}`;
+    if (i === 0) return `${t.min.toFixed(1)}+`;
+    return `${t.min.toFixed(1)} – ${(RATING_TIERS[i - 1].min - 0.1).toFixed(1)}`;
+}
+
+const SEASONS_PER_LINE = 12; // season columns per line of the rating grid (more seasons wrap into a new block)
+const MONO_LABEL = "font-mono text-[10px] uppercase tracking-[0.14em] text-base-content/55";
+const isNum = (v) => typeof v === "number" && Number.isFinite(v);
+
+// Source accessors — the only place that knows which backend field belongs to which source.
+const epRating = (ep, source) => (source === "imdb" ? ep.rating : ep.tmdbRating !== undefined ? ep.tmdbRating : ep.rating);
+const seasonAvg = (season, source) => (source === "imdb" ? season.rating : season.tmdbRating);
+const seasonLoaded = (season, source) => (source === "imdb" ? season.rating !== undefined : true);
+
+// Section heading — same look for "Episode Rating" and "Rate this episode"
+function ErHeading({ title, meta }) {
+    return (
+        <div className="flex items-center gap-2 min-w-0">
+            <span className="w-1 h-5 rounded-full bg-primary shrink-0" />
+            <BarChart2 size={16} className="text-primary shrink-0" />
+            <h2 className="text-base sm:text-lg font-bold text-base-content shrink-0">{title}</h2>
+            {meta ? <span className="hidden sm:inline font-mono text-[11px] text-base-content/55 truncate">{meta}</span> : null}
+        </div>
+    );
+}
+
+function ErStat({ label, value, sub }) {
+    return (
+        <div className="bg-base-100 rounded-xl border border-white/5 px-3.5 py-2.5 min-w-0">
+            <p className={MONO_LABEL}>{label}</p>
+            <p className="mt-0.5 text-lg sm:text-xl font-bold text-base-content leading-tight tabular-nums truncate">{value}</p>
+            <p className="text-[11px] text-base-content/60 truncate">{sub}</p>
+        </div>
+    );
+}
+
+function EpisodeRatingSection({ seasons, polling, seriesTitle, tmdbId, ratings, historyById, lastWatchedId, onPlayEpisode, onToggleWatched }) {
+    const [source, setSource] = useState("imdb"); // "imdb" (default) | "tmdb"
+    const [sel, setSel] = useState(null); // manual pick: { s: seasonNumber, e: episodeNumber } — null = follow history
+    const [showWatched, setShowWatched] = useState(true);
+    const [busy, setBusy] = useState(false);
+
+    // History drives the selection: whenever the last-watched episode changes (watched something new, or the entry was
+    // removed from history) a manual pick is dropped and the selection follows it again.
+    useEffect(() => {
+        setSel(null);
+    }, [lastWatchedId]);
+
+    const entries = useMemo(() => Object.entries(seasons || {}).sort(([a], [b]) => Number(a) - Number(b)), [seasons]);
+
+    // columns = seasons, rows = episode numbers (first file wins when a number is duplicated)
+    const model = useMemo(() => {
+        let rowCount = 0;
+        let totalEps = 0;
+        const rated = []; // every valid rating of the active source: { s, e, r }
+        let firstYear = null;
+        let lastYear = null;
+        const cols = entries.map(([num, season]) => {
+            const byEp = new Map();
+            for (const ep of season.episodes || []) {
+                if (Number.isInteger(ep.episode) && ep.episode > 0 && !byEp.has(ep.episode)) byEp.set(ep.episode, ep);
+            }
+            for (const [n, ep] of byEp) {
+                if (n > rowCount) rowCount = n;
+                totalEps++;
+                const r = epRating(ep, source);
+                if (isNum(r)) rated.push({ s: num, e: n, r });
+                const y = ep.airDate ? new Date(ep.airDate).getFullYear() : NaN;
+                if (Number.isFinite(y)) {
+                    firstYear = firstYear == null ? y : Math.min(firstYear, y);
+                    lastYear = lastYear == null ? y : Math.max(lastYear, y);
+                }
+            }
+            return { num, season, byEp, loaded: seasonLoaded(season, source), avg: seasonAvg(season, source) };
+        });
+        const avgCols = cols.filter((c) => isNum(c.avg));
+        const bestSeason = avgCols.reduce((m, c) => (!m || c.avg > m.avg ? c : m), null);
+        const weakSeason = avgCols.reduce((m, c) => (!m || c.avg < m.avg ? c : m), null);
+        const maxR = rated.reduce((m, x) => Math.max(m, x.r), -Infinity);
+        const minR = rated.reduce((m, x) => Math.min(m, x.r), Infinity);
+        const top = rated.find((x) => x.r === maxR) || null;
+        const low = rated.find((x) => x.r === minR) || null;
+        return { cols, rowCount, totalEps, rated, bestSeason, weakSeason, top, low, topTies: rated.filter((x) => x.r === maxR).length, firstYear, lastYear };
+    }, [entries, source]);
+
+    const { cols, rowCount, rated, bestSeason, weakSeason, top, low } = model;
+    const anyLoaded = cols.some((c) => c.loaded);
+    if (!cols.length || rowCount === 0) return null;
+
+    const srcLabel = source === "imdb" ? "IMDb" : "TMDB";
+
+    const heading = <ErHeading title="Episode Rating" meta={`${seriesTitle ? `${seriesTitle} · ` : ""}${cols.length} season${cols.length === 1 ? "" : "s"} · ${model.totalEps} episodes`} />;
+
+    if (!anyLoaded && !polling) {
+        return (
+            <section className="w-full">
+                <div className="bg-base-200 rounded-2xl border border-white/5 p-3 sm:p-4">
+                    {heading}
+                    <p className="mt-4 text-sm text-base-content/70">Episode ratings are not available yet. Check that OMDB_API_KEY is set and look for "[OMDb]" lines in the server log.</p>
+                    <button type="button" onClick={() => setSource("tmdb")} className="mt-3 text-xs text-primary cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary/70">
+                        Show TMDB ratings instead
+                    </button>
+                </div>
+            </section>
+        );
+    }
+
+    // ── selection: manual pick → else the last watched episode of this series → else the first episode ──
+    let fromHistory = null;
+    if (lastWatchedId) {
+        for (const c of cols) for (const [n, ep] of c.byEp) if (ep.id === lastWatchedId) fromHistory = { s: c.num, e: n };
+    }
+    const firstCol = cols.find((c) => c.byEp.size > 0);
+    const first = firstCol ? { s: firstCol.num, e: Math.min(...firstCol.byEp.keys()) } : null;
+    const cur = sel || fromHistory || first;
+    const curCol = cols.find((c) => c.num === cur?.s) || null;
+    const curEp = curCol?.byEp.get(cur?.e) || null;
+    const curRating = curEp ? epRating(curEp, source) : null;
+    const curTier = ratingTier(curRating);
+    const curEntry = curEp?.id ? historyById?.get(curEp.id) : null;
+    const curState = curEp?.id ? epState(curEp, curEntry) : "missing";
+    const isWatched = curState === "watched";
+
+    // snapshot of the selected season (the average comes from the backend; only highest / lowest / spread are derived)
+    const sRated = curCol ? [...curCol.byEp.entries()].filter(([, ep]) => isNum(epRating(ep, source))).map(([n, ep]) => ({ n, r: epRating(ep, source) })) : [];
+    const sHigh = sRated.reduce((m, x) => (!m || x.r > m.r ? x : m), null);
+    const sLow = sRated.reduce((m, x) => (!m || x.r < m.r ? x : m), null);
+    const diff = isNum(curRating) && isNum(curCol?.avg) ? curRating - curCol.avg : null;
+    const rank = isNum(curRating) ? 1 + rated.filter((x) => x.r > curRating).length : null;
+
+    const seriesRating = source === "imdb" ? ratings?.imdb : ratings?.tmdb;
+    const seriesVotes = parseInt(source === "imdb" ? ratings?.imdbVotes : ratings?.tmdbVotes, 10) || null;
+    const years = model.firstYear ? (model.lastYear && model.lastYear !== model.firstYear ? `${model.firstYear} – ${model.lastYear}` : `${model.firstYear}`) : null;
+
+    // A short grid (few episodes per season) would leave a tall empty gap beside the side column → stack the cards below it instead.
+    const seasonLines = Array.from({ length: Math.ceil(cols.length / SEASONS_PER_LINE) }, (_, i) => cols.slice(i * SEASONS_PER_LINE, (i + 1) * SEASONS_PER_LINE));
+    const compact = rowCount <= 5 && seasonLines.length === 1;
+
+    const toggleWatched = async () => {
+        if (!curEp?.id || busy || !onToggleWatched) return;
+        setBusy(true);
+        try {
+            await onToggleWatched(curEp, isWatched);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    return (
+        <div className="w-full min-w-0 flex flex-col gap-6 sm:gap-8">
+        {/* ═══ Section 1 — Episode Rating ═══ */}
+        <section className="w-full min-w-0">
+            <div className="bg-base-200 rounded-2xl border border-white/5 p-3 sm:p-4">
+                {/* header — wraps on narrow screens: title on its own line, controls below */}
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5">
+                    {heading}
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                        <button type="button" role="switch" aria-checked={showWatched} onClick={() => setShowWatched((v) => !v)} className="flex items-center gap-2 text-xs text-base-content/80 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary/70">
+                            <span className={`relative w-9 h-5 rounded-full transition-colors ${showWatched ? "bg-primary" : "bg-base-300"}`}>
+                                <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform ${showWatched ? "translate-x-4" : ""}`} />
+                            </span>
+                            Watched marks
+                        </button>
+                        <div role="group" aria-label="Rating source" className="flex rounded-lg border border-white/10 bg-base-100 p-0.5">
+                            {[
+                                ["imdb", "IMDb"],
+                                ["tmdb", "TMDB"],
+                            ].map(([key, label]) => (
+                                <button
+                                    key={key}
+                                    type="button"
+                                    aria-pressed={source === key}
+                                    onClick={() => setSource(key)}
+                                    className={`px-3.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary/70 ${source === key ? "bg-primary text-primary-content" : "text-base-content/70 hover:text-base-content"}`}>
+                                    {label}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+
+                {/* summary cards */}
+                <div className="mt-3 grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-3">
+                    <ErStat
+                        label={`${srcLabel} rating`}
+                        value={isNum(seriesRating) ? (
+                            <>
+                                {seriesRating.toFixed(1)}
+                                <span className="text-base text-base-content/60 font-semibold"> / 10</span>
+                            </>
+                        ) : (
+                            "–"
+                        )}
+                        sub={[seriesVotes ? `${fmtVotes(seriesVotes)} votes` : null, years].filter(Boolean).join(" · ") || srcLabel}
+                    />
+                    <ErStat label="Best season" value={bestSeason ? `S${bestSeason.num} · ${bestSeason.avg.toFixed(1)}` : "–"} sub="Season average" />
+                    <ErStat label="Weakest season" value={weakSeason ? `S${weakSeason.num} · ${weakSeason.avg.toFixed(1)}` : "–"} sub="Season average" />
+                    <ErStat
+                        label="Episode range"
+                        value={top && low ? `${low.r.toFixed(1)} – ${top.r.toFixed(1)}` : "–"}
+                        sub={top && low ? `Low S${low.s}E${low.e} · ${model.topTies} tied at top` : "No episode ratings"}
+                    />
+                </div>
+
+                <div className={`mt-3 grid gap-3 items-start ${compact ? "" : "lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-stretch"}`}>
+                    {/* ── grid — on desktop the box is as tall as the side column; the legend sits at its bottom edge ── */}
+                    <div className="bg-base-100 rounded-xl border border-white/5 px-4 py-3 min-w-0 flex flex-col">
+                        {/* seasons are laid out at most SEASONS_PER_LINE per line; more seasons continue in the next block below */}
+                        <div className="flex flex-col gap-4 mb-3">
+                            {seasonLines.map((line, li) => {
+                                const lineRows = Array.from({ length: Math.max(0, ...line.map((c) => (c.byEp.size ? Math.max(...c.byEp.keys()) : 0))) }, (_, i) => i + 1);
+                                return (
+                                    <div key={li} className={`overflow-x-auto overscroll-x-contain ${lineRows.length > 24 ? "overflow-y-auto max-h-[70vh]" : ""}`} role="region" aria-label={`Episode ratings, seasons ${line[0].num}–${line[line.length - 1].num}`}>
+                                        <div className="grid gap-1.5 w-max [--cw:3rem] sm:[--cw:4.25rem]" style={{ gridTemplateColumns: `2rem repeat(${line.length}, var(--cw))`, marginLeft: 0, marginRight: "auto" }}>
+                                            <div className="sticky top-0 left-0 z-30 bg-base-100" />
+                                            {line.map((c) => (
+                                                <div key={`h${c.num}`} className={`sticky top-0 z-20 bg-base-100 pb-1 text-center font-mono text-[11px] font-semibold ${cur?.s === c.num ? "text-primary" : "text-base-content/70"}`}>
+                                                    S{c.num}
+                                                </div>
+                                            ))}
+
+                                            {lineRows.map((n) => (
+                                                <EpisodeRatingRow key={n} n={n} cols={line} cur={cur} source={source} polling={polling} showWatched={showWatched} historyById={historyById} onSelect={setSel} />
+                                            ))}
+
+                                            <div className="sticky bottom-0 left-0 z-30 bg-base-100 flex items-center pt-2 font-mono text-[10px] font-semibold text-base-content/70">AVG</div>
+                                            {line.map((c) => {
+                                                const tier = ratingTier(c.avg);
+                                                return (
+                                                    <div key={`a${c.num}`} className="sticky bottom-0 z-20 bg-base-100 pt-2 text-center" title={tier ? `Season ${c.num} average · ${tier.label}` : `Season ${c.num} average unavailable`}>
+                                                        <div className="text-sm font-bold tabular-nums text-base-content leading-none">{isNum(c.avg) ? c.avg.toFixed(1) : <span className="text-base-content/35">–</span>}</div>
+                                                        <div className="mx-auto mt-1.5 h-[3px] w-12 rounded-full" style={{ background: tier ? tier.color : "transparent" }} />
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+
+                        <div className="mt-auto pt-3 border-t border-white/5 grid grid-cols-2 sm:flex sm:flex-wrap gap-x-4 sm:gap-x-5 gap-y-1.5">
+                            {RATING_TIERS.map((t, i) => (
+                                <div key={t.label} className="flex items-center gap-1.5 text-xs text-base-content/80 min-w-0">
+                                    <span className="w-2.5 h-2.5 rounded-[3px] shrink-0" style={{ background: t.color }} />
+                                    <span>{t.label}</span>
+                                    <span className="font-mono text-[11px] text-base-content/50 tabular-nums">{tierRangeLabel(i)}</span>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* ── selected episode + season snapshot ── */}
+                    <div className={`grid gap-3 items-start content-start min-w-0 md:grid-cols-2 ${compact ? "" : "lg:grid-cols-1"}`}>
+                        <div className="bg-base-100 rounded-xl border border-white/5 p-3.5">
+                            <div className="flex items-center justify-between gap-2">
+                                <p className={MONO_LABEL}>Selected episode</p>
+                                {isWatched && <span className="px-2 py-0.5 rounded-full bg-success/20 text-success text-[11px] font-semibold">Watched</span>}
+                                {curState === "progress" && <span className="px-2 py-0.5 rounded-full bg-warning/20 text-warning text-[11px] font-semibold">In progress</span>}
+                            </div>
+
+                            <div className={`relative mt-3 aspect-video rounded-lg overflow-hidden bg-base-300 ${compact ? "max-h-44" : ""}`}>
+                                {curEp?.still ? <img src={curEp.still} alt="" className="w-full h-full object-cover" loading="lazy" /> : <Film size={42} className="absolute inset-0 m-auto text-base-content/20" />}
+                                {isNum(curRating) && curTier && (
+                                    <span className="absolute top-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold text-white" style={{ background: curTier.color }}>
+                                        <Star size={11} className="fill-white" /> {curRating.toFixed(1)}
+                                    </span>
+                                )}
+                                <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/75 text-white font-mono text-[10px]">Preview</span>
+                            </div>
+
+                            <p className="mt-3 font-mono text-xs text-primary">
+                                S{cur?.s} · E{cur?.e}
+                            </p>
+                            <p className="mt-0.5 text-[15px] font-bold text-base-content leading-snug">{curEp?.title || curEp?.name || `Episode ${cur?.e}`}</p>
+                            <p className="text-xs text-base-content/60">{curTier ? `${curTier.label} on ${srcLabel}` : `No ${srcLabel} rating`}</p>
+
+                            <div className="mt-3 grid grid-cols-2 gap-2">
+                                <div className="rounded-lg bg-base-200 px-3 py-2">
+                                    <p className="text-[11px] text-base-content/60">vs season avg</p>
+                                    <p className={`text-sm font-bold tabular-nums ${diff == null ? "text-base-content/40" : diff >= 0 ? "text-success" : "text-error"}`}>{diff == null ? "–" : `${diff >= 0 ? "+" : ""}${diff.toFixed(1)}`}</p>
+                                </div>
+                                <div className="rounded-lg bg-base-200 px-3 py-2">
+                                    <p className="text-[11px] text-base-content/60">Series rank</p>
+                                    <p className="text-sm font-bold tabular-nums text-base-content">{rank == null ? "–" : `#${rank} of ${rated.length}`}</p>
+                                </div>
+                            </div>
+                            {source === "imdb" && curEp?.imdbVotes ? <p className="mt-2 text-[11px] text-base-content/50">{Number(curEp.imdbVotes).toLocaleString()} IMDb votes</p> : null}
+
+                            <div className="mt-3 flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    disabled={!curEp?.id}
+                                    onClick={() => curEp?.id && onPlayEpisode?.(curEp.id)}
+                                    className="flex-1 inline-flex items-center justify-center gap-2 rounded-lg bg-primary text-primary-content text-[13px] font-semibold h-9 hover:opacity-90 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary/70">
+                                    <Play size={15} className="fill-current" /> Play S{cur?.s} · E{cur?.e}
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={!curEp?.id || busy}
+                                    aria-pressed={isWatched}
+                                    aria-label={isWatched ? "Mark as unwatched" : "Mark as watched"}
+                                    title={isWatched ? "Watched — click to remove from history" : "Mark as watched"}
+                                    onClick={toggleWatched}
+                                    className={`shrink-0 w-10 h-9 inline-flex items-center justify-center rounded-lg border transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary/70 ${isWatched ? "bg-success/20 border-success/40 text-success" : "bg-base-200 border-white/10 text-base-content/80 hover:text-base-content"}`}>
+                                    {busy ? <span className="loading loading-spinner loading-xs" /> : <Check size={17} strokeWidth={2.5} />}
+                                </button>
+                            </div>
+                        </div>
+
+                        <div className="bg-base-100 rounded-xl border border-white/5 p-3.5">
+                            <p className={MONO_LABEL}>Season {cur?.s} snapshot</p>
+                            <dl className="mt-1.5 text-[13px] divide-y divide-white/5">
+                                {[
+                                    ["Average", isNum(curCol?.avg) ? curCol.avg.toFixed(1) : "–"],
+                                    ["Highest", sHigh ? `${sHigh.r.toFixed(1)} · E${sHigh.n}` : "–"],
+                                    ["Lowest", sLow ? `${sLow.r.toFixed(1)} · E${sLow.n}` : "–"],
+                                    ["Spread", sHigh && sLow ? (sHigh.r - sLow.r).toFixed(1) : "–"],
+                                ].map(([k, v]) => (
+                                    <div key={k} className="flex items-center justify-between py-1.5">
+                                        <dt className="text-base-content/60">{k}</dt>
+                                        <dd className="font-bold tabular-nums text-base-content">{v}</dd>
+                                    </div>
+                                ))}
+                            </dl>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        {/* ═══ Section 2 — Rate this episode + FLUX rating (its own section; follows the episode selected above) ═══ */}
+        {tmdbId && curEp && cur && (
+            <section className="w-full min-w-0">
+                <div className="bg-base-200 rounded-2xl border border-white/5 p-3 sm:p-4">
+                    <ErHeading title="Rate this episode" meta={`S${cur.s} · E${cur.e}${curEp.title ? ` · ${curEp.title}` : ""}`} />
+                    <EpisodeRatePanels key={`${cur.s}-${cur.e}`} tmdbId={tmdbId} season={cur.s} episode={cur.e} imdbValue={curEp.rating} />
+                </div>
+            </section>
+        )}
+        </div>
+    );
+}
+
+function EpisodeRatingRow({ n, cols, cur, source, polling, showWatched, historyById, onSelect }) {
+    return (
+        <>
+            <div className={`sticky left-0 z-10 bg-base-100 flex items-center font-mono text-[10px] font-semibold pr-1 ${cur?.e === n ? "text-primary" : "text-base-content/70"}`}>E{n}</div>
+            {cols.map((c) => {
+                const ep = c.byEp.get(n);
+                if (!ep) return <div key={c.num} />; // this season has fewer episodes → blank, like the reference
+                if (!c.loaded) {
+                    return polling ? (
+                        <div key={c.num} className="h-10 sm:h-9 rounded-lg bg-base-300/50 animate-pulse" />
+                    ) : (
+                        <div key={c.num} className="h-10 sm:h-9 rounded-lg bg-base-300/40 border border-white/5 flex items-center justify-center text-sm text-base-content/35">
+                            –
+                        </div>
+                    );
+                }
+                const r = epRating(ep, source);
+                const tier = ratingTier(r);
+                const isSel = cur?.s === c.num && cur?.e === n;
+                const watched = showWatched && ep.id && historyById?.get(ep.id)?.completed;
+                const label = `S${c.num} · E${n}${ep.title ? ` — ${ep.title}` : ""}`;
+                const src = source === "imdb" ? "IMDb" : "TMDB";
+                const votes = source === "imdb" && ep.imdbVotes ? ` · ${Number(ep.imdbVotes).toLocaleString()} votes` : "";
+                return (
+                    <button
+                        key={c.num}
+                        type="button"
+                        onClick={() => onSelect({ s: c.num, e: n })}
+                        title={tier ? `${label}\n${src} ${r.toFixed(1)}${votes} · ${tier.label}` : `${label}\nNo ${src} rating`}
+                        className={`relative h-10 sm:h-9 rounded-lg flex items-center justify-center text-sm font-bold tabular-nums cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary/70 transition-transform hover:scale-[1.04] ${tier ? "text-white" : "bg-base-300/40 border border-white/5 text-base-content/35"} ${isSel ? "ring-2 ring-white" : ""}`}
+                        style={tier ? { background: tier.color } : undefined}>
+                        {tier ? r.toFixed(1) : "–"}
+                        {watched && <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full" style={{ background: tier ? tier.dot : "rgba(255,255,255,0.7)" }} />}
+                    </button>
+                );
+            })}
+        </>
+    );
+}
+
+const EPISODE_TAGS = ["Writing", "Acting", "Pacing", "Visuals", "Score", "Ending"]; // same list the server accepts
+
+function RatingBadge({ value }) {
+    const tier = ratingTier(value);
+    return (
+        <span className={`inline-flex items-center justify-center rounded-md px-2 py-0.5 text-sm font-bold tabular-nums ${tier ? "text-white" : "text-base-content/40 bg-base-300"}`} style={tier ? { background: tier.color } : undefined}>
+            {isNum(value) ? value.toFixed(1) : "–"}
+        </span>
+    );
+}
+
+// Rate this episode + FLUX rating. Server: /api/reviews/episode/:tmdbId/:season/:episode (reviewController.js).
+// The FLUX rating is the mean of every account's rating of this episode; "mine" is the signed-in account's own.
+function EpisodeRatePanels({ tmdbId, season, episode, imdbValue }) {
+    const { user } = useAuth();
+    const { data } = useEpisodeRating(tmdbId, season, episode);
+    const { save, clear } = useEpisodeRatingMutations(tmdbId, season, episode);
+
+    const mine = data?.mine ?? null;
+    const [rating, setRating] = useState(0);
+    const [tags, setTags] = useState([]);
+    const [note, setNote] = useState("");
+    const [msg, setMsg] = useState(null); // { ok: boolean, text }
+
+    // what the server holds for this account → the form (also after saving / clearing / switching account)
+    useEffect(() => {
+        setRating(mine?.rating ?? 0);
+        setTags(mine?.tags ?? []);
+        setNote(mine?.content ?? "");
+    }, [mine?.updatedAt, mine?.rating, user?.id]);
+
+    const sameTags = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+    const dirty = rating !== (mine?.rating ?? 0) || !sameTags(tags, mine?.tags ?? []) || note.trim() !== (mine?.content ?? "");
+    const tier = ratingTier(rating);
+    const busy = save.isPending || clear.isPending;
+
+    const onSave = async () => {
+        if (!user) return setMsg({ ok: false, text: "Sign in to rate episodes." });
+        if (!rating) return setMsg({ ok: false, text: "Pick a rating from 1 to 10." });
+        try {
+            await save.mutateAsync({ rating, tags, content: note });
+            setMsg({ ok: true, text: "Saved to your profile" });
+        } catch (err) {
+            setMsg({ ok: false, text: err?.message || "Could not save your rating." });
+        }
+    };
+    const onClear = async () => {
+        if (!mine) return;
+        try {
+            await clear.mutateAsync();
+            setMsg(null);
+        } catch (err) {
+            setMsg({ ok: false, text: err?.message || "Could not clear your rating." });
+        }
+    };
+
+    // ── FLUX rating card values ──
+    const count = data?.count ?? 0;
+    const avg = data?.average ?? null;
+    const avgTier = ratingTier(avg);
+    const hist = data?.histogram ?? Array(10).fill(0);
+    const maxBar = Math.max(1, ...hist);
+    const delta = mine && isNum(avg) ? mine.rating - avg : null;
+
+    return (
+        <div className="mt-3 grid gap-3 items-start min-w-0 lg:grid-cols-[minmax(0,1fr)_18rem]">
+            {/* ── rate this episode ── */}
+            <div className="bg-base-100 rounded-xl border border-white/5 p-3.5 sm:p-4 min-w-0">
+                <div className="flex items-center justify-between gap-3">
+                    <p className={MONO_LABEL}>
+                        Your rating · S{season} · E{episode}
+                    </p>
+                    <button type="button" disabled={!mine || busy} onClick={onClear} className="px-2.5 py-1 rounded-lg bg-base-200 text-xs font-semibold text-base-content/80 hover:text-base-content disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary/70">
+                        Clear rating
+                    </button>
+                </div>
+
+                <p className="mt-3 flex flex-wrap items-baseline gap-x-3 text-base sm:text-lg font-bold text-base-content">
+                    {rating ? `${rating} / 10 · ${tier.label}` : "Pick a rating"}
+                    {mine && !dirty && <span className="text-xs font-normal text-base-content/60">Saved to your profile</span>}
+                </p>
+
+                <div className="mt-3 grid grid-cols-5 sm:grid-cols-10 gap-1.5 sm:gap-2" role="radiogroup" aria-label="Your rating">
+                    {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => {
+                        const on = rating === n;
+                        return (
+                            <button
+                                key={n}
+                                type="button"
+                                role="radio"
+                                aria-checked={on}
+                                onClick={() => {
+                                    setRating(n);
+                                    setMsg(null);
+                                }}
+                                className={`h-11 sm:h-10 rounded-lg border text-sm font-semibold transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary/70 ${on ? "border-transparent text-white" : "bg-base-200 border-white/10 text-base-content/85 hover:border-white/25"}`}
+                                style={on ? { background: ratingTier(n).color } : undefined}>
+                                {n}
+                            </button>
+                        );
+                    })}
+                </div>
+                <div className="mt-2 flex justify-between text-[11px] text-base-content/60">
+                    <span>1 · {ratingTier(1).label}</span>
+                    <span>10 · {ratingTier(10).label}</span>
+                </div>
+
+                <div className="mt-3 flex flex-wrap gap-2">
+                    {EPISODE_TAGS.map((tag) => {
+                        const on = tags.includes(tag);
+                        return (
+                            <button
+                                key={tag}
+                                type="button"
+                                aria-pressed={on}
+                                onClick={() => setTags((cur) => (cur.includes(tag) ? cur.filter((x) => x !== tag) : [...cur, tag]))}
+                                className={`px-3 py-1.5 sm:py-1 rounded-full border text-xs font-semibold transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary/70 ${on ? "bg-primary border-primary text-primary-content" : "bg-base-200 border-white/10 text-base-content/80 hover:border-white/25"}`}>
+                                {tag}
+                            </button>
+                        );
+                    })}
+                </div>
+
+                <textarea
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    maxLength={2000}
+                    rows={2}
+                    placeholder="Write a review…"
+                    className="mt-3 w-full resize-y rounded-lg bg-base-200 border border-white/10 px-3 py-2.5 text-sm text-base-content placeholder:text-base-content/45 outline-none focus:border-white/30"
+                />
+
+                <div className="mt-3 flex flex-col-reverse items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                    <p className={`text-sm ${msg && !msg.ok ? "text-error" : "text-base-content/65"}`}>{msg ? msg.text : user ? "Your number counts toward the FLUX score." : "Sign in to rate episodes — your number counts toward the FLUX score."}</p>
+                    <button
+                        type="button"
+                        disabled={busy || !rating || (!dirty && Boolean(mine))}
+                        onClick={onSave}
+                        className="px-4 h-10 sm:h-9 w-full sm:w-auto rounded-lg bg-primary text-primary-content text-[13px] font-semibold hover:opacity-90 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary/70">
+                        {save.isPending ? "Saving…" : "Save rating"}
+                    </button>
+                </div>
+            </div>
+
+            {/* ── FLUX rating ── */}
+            <div className="bg-base-100 rounded-xl border border-white/5 p-3.5 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                    <p className={MONO_LABEL}>FLUX rating</p>
+                    <span className="text-xs text-base-content/60">
+                        {count} rating{count === 1 ? "" : "s"}
+                    </span>
+                </div>
+
+                <div className="mt-3 flex items-center gap-3">
+                    <div className={`w-14 h-14 shrink-0 rounded-xl flex items-center justify-center text-xl font-bold tabular-nums ${avgTier ? "text-white" : "bg-base-300 text-base-content/40"}`} style={avgTier ? { background: avgTier.color } : undefined}>
+                        {isNum(avg) ? avg.toFixed(1) : "–"}
+                    </div>
+                    <div className="min-w-0">
+                        <p className="font-bold text-base-content leading-tight">{avgTier ? avgTier.label : "No ratings yet"}</p>
+                        <p className="text-xs text-base-content/60 leading-snug">Average of profiles on this server</p>
+                    </div>
+                </div>
+
+                <div className="mt-4 flex items-end gap-1.5 h-14" aria-label="Rating distribution">
+                    {hist.map((c, i) => (
+                        <div key={i} className="flex-1 h-full flex items-end">
+                            <div className={`w-full rounded-sm ${mine?.rating === i + 1 ? "bg-primary" : "bg-base-content/25"}`} style={{ height: `${c ? Math.max(8, (c / maxBar) * 100) : 3}%` }} title={`${i + 1}: ${c} rating${c === 1 ? "" : "s"}`} />
+                        </div>
+                    ))}
+                </div>
+                <div className="mt-1 flex gap-1.5">
+                    {hist.map((_, i) => (
+                        <span key={i} className="flex-1 text-center text-[10px] text-base-content/55 tabular-nums">
+                            {i + 1}
+                        </span>
+                    ))}
+                </div>
+
+                <div className="mt-3 grid grid-cols-3 gap-2">
+                    {[
+                        ["IMDb", imdbValue],
+                        ["FLUX", avg],
+                        ["You", mine?.rating ?? null],
+                    ].map(([label, v]) => (
+                        <div key={label} className="rounded-lg bg-base-200 px-2.5 py-2">
+                            <p className="text-[11px] text-base-content/60">{label}</p>
+                            <div className="mt-1">
+                                <RatingBadge value={v} />
+                            </div>
+                        </div>
+                    ))}
+                </div>
+
+                <p className="mt-3 text-xs text-base-content/65">
+                    {delta == null
+                        ? count === 0
+                            ? "No ratings yet — be the first to rate this episode."
+                            : "Rate this episode to compare it with the FLUX average."
+                        : Math.abs(delta) < 0.05
+                          ? "You rated exactly the FLUX average."
+                          : `You rated ${Math.abs(delta).toFixed(1)} ${delta > 0 ? "above" : "below"} the FLUX average.`}
+                </p>
+            </div>
+        </div>
     );
 }
 
@@ -929,7 +1543,7 @@ export default function MediaDetails() {
             { replace: true },
         );
 
-    const { movies, series, anime, isInWatchlist, toggleWatchlist, isFavourite, toggleFavourite } = useApi();
+    const { movies, series, anime, isInWatchlist, toggleWatchlist, isFavourite, toggleFavourite, logProgress, removeHistoryItem, fetchHistory } = useApi();
 
     const [item, setItem] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -1063,6 +1677,45 @@ export default function MediaDetails() {
         return best;
     }, [seasons, historyById]);
 
+    // ── Episode ratings (OMDb) load in the background on the server ────────────────────────────
+    // A season without a `rating` key has not been loaded yet. The list the page started from may be older than the
+    // server's data, so re-read just the `seasons` object from the backend (no OMDb call from the browser) every few
+    // seconds, at most 12 times, until every season is loaded.
+    const [ratingsPollDone, setRatingsPollDone] = useState(false); // true once the polls below are used up
+    // Pending = some season has no IMDb data yet, or no season has any TMDB episode rating yet (the backend fills it in right after).
+    const episodeRatingsPending = Boolean(
+        isSeries &&
+            !item?.notInLibrary &&
+            m?.imdbId &&
+            seasonEntries.length > 0 &&
+            (seasonEntries.some(([, s]) => s.rating === undefined) || !seasonEntries.some(([, s]) => (s.episodes || []).some((ep) => typeof ep.tmdbRating === "number"))),
+    );
+    useEffect(() => {
+        if (!episodeRatingsPending) return;
+        setRatingsPollDone(false);
+        let cancelled = false;
+        let tries = 0;
+        let timer;
+        const tick = async () => {
+            tries++;
+            try {
+                const data = await getMediaById(decodedId);
+                const next = data?.file ?? data;
+                if (!cancelled && next?.seasons) setItem((prev) => (prev ? { ...prev, seasons: next.seasons } : prev));
+            } catch {
+                /* try again next tick */
+            }
+            if (cancelled) return;
+            if (tries < 12) timer = setTimeout(tick, tries === 1 ? 4000 : 10000);
+            else setRatingsPollDone(true); // stop the skeleton: data never arrived (see server log "[OMDb]")
+        };
+        timer = setTimeout(tick, 1500);
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
+    }, [episodeRatingsPending, decodedId]);
+
     // ── Lazy season refresh (metadata upgrade, feature 10) ──────────────────────
     // baseActiveSeason is whatever grouper.js cached at scan time (untouched —
     // standing constraint, grouper.js is never modified). If that season came
@@ -1092,9 +1745,10 @@ export default function MediaDetails() {
         const mergedEpisodes = hasBaseEpisodes
             ? baseActiveSeason.episodes.map((ep) => {
                   const f = freshByEp.get(ep.episode);
-                  return f ? { ...ep, title: f.title, overview: f.overview, airDate: f.airDate, runtime: f.runtime, still: f.still, rating: f.rating } : ep;
+                  // when OMDb ratings are loaded for this season (season.rating !== undefined) the episode keeps its OMDb rating
+                  return f ? { ...ep, title: f.title, overview: f.overview, airDate: f.airDate, runtime: f.runtime, still: f.still, rating: m?.imdbId ? ep.rating : f.rating } : ep;
               })
-            : fresh.episodes || [];
+            : (fresh.episodes || []).map((e) => (m?.imdbId ? { ...e, rating: null } : e)); // never show TMDB episode ratings when IMDb (OMDb) is the source
         return {
             ...baseActiveSeason,
             name: fresh.name || baseActiveSeason.name,
@@ -1103,7 +1757,7 @@ export default function MediaDetails() {
             episodeCount: mergedEpisodes.length,
             episodes: mergedEpisodes,
         };
-    }, [baseActiveSeason, freshSeasonData]);
+    }, [baseActiveSeason, freshSeasonData, m?.imdbId]);
     // Hero-facing season: null until the user picks one, so the hero keeps showing the series.
     const activeSeason = selectedSeasonNum != null ? shownSeason : null;
     const activeStats = shownSeason ? seasonStats(shownSeason, historyById) : null;
@@ -1116,6 +1770,9 @@ export default function MediaDetails() {
     const backdrop = m?.backdrop;
     const year = m?.year;
     const rating = m?.rating;
+    // Rating under the poster is IMDb (from the backend's OMDb data), not TMDB.
+    const posterRating = typeof m?.ratings?.imdb === "number" ? m.ratings.imdb : null;
+    const posterVotes = parseInt(m?.ratings?.imdbVotes, 10) || null;
 
     const releaseIso = m?.releaseDate || m?.firstAirDate || null;
     const releaseDateFmt = fmtDate(releaseIso);
@@ -1201,6 +1858,32 @@ export default function MediaDetails() {
     };
 
     /**
+     * handleToggleWatched — Episode Rating panel ✓ button, driven by the shared history.
+     *  watched   → removes the episode from history (the "last watched" marker and the grid selection follow)
+     *  unwatched → records it as fully watched (position = duration → the server flags it completed)
+     */
+    const handleToggleWatched = async (ep, isWatchedNow) => {
+        if (!ep?.id) return;
+        try {
+            if (isWatchedNow) {
+                await removeHistoryItem(ep.id);
+            } else {
+                const duration = ep.runtime ? ep.runtime * 60 : 3600;
+                await logProgress(ep.id, {
+                    name: `${m?.title || item?.title || "Episode"} · S${ep.parsed?.season ?? ""}E${ep.episode ?? ""}`.trim(),
+                    type: item?.type || "series",
+                    poster: ep.still || m?.poster || null,
+                    streamUrl: ep.streamUrl || null,
+                    position: duration,
+                    duration,
+                });
+            }
+        } finally {
+            fetchHistory?.(); // refresh the shared history cache so every watched marker updates
+        }
+    };
+
+    /**
      * handleSeasonSelect — selects a season, updates hero, scrolls to episodes
      */
     const handleSeasonSelect = (seasonNum) => {
@@ -1259,17 +1942,17 @@ export default function MediaDetails() {
                                 )}
                             </div>
 
-                            {/* Rating below poster — all screen sizes, bar width matches poster */}
-                            {rating != null && (
+                            {/* Rating below poster — IMDb (ratings.imdb / ratings.imdbVotes), all screen sizes, bar width matches poster */}
+                            {posterRating != null && (
                                 <div className="mt-3 px-0.5">
                                     <div className="flex items-end justify-between mb-1.5">
                                         <div className="flex items-baseline gap-1">
-                                            <span className="text-base font-bold text-base-content">{rating.toFixed(1)}</span>
+                                            <span className="text-base font-bold text-base-content">{posterRating.toFixed(1)}</span>
                                             <span className="text-xs text-base-content/60">/ 10</span>
                                         </div>
-                                        {m?.votes ? <span className="text-[11px] text-base-content/60">{fmtVotes(m.votes)} votes</span> : null}
+                                        {posterVotes ? <span className="text-[11px] text-base-content/60">{fmtVotes(posterVotes)} votes</span> : null}
                                     </div>
-                                    <RatingBar rating={rating} />
+                                    <RatingBar rating={posterRating} />
                                 </div>
                             )}
                         </div>
@@ -1542,6 +2225,19 @@ export default function MediaDetails() {
                         </div>
                         <EpisodesAccordion key={shownSeasonNum} season={shownSeason} onPlay={handlePlayEpisode} historyById={historyById} lastWatchedId={lastWatched?.id ?? null} />
                     </section>
+                )}
+
+                {/* ── Episode Rating (series only) ─────────────────────────── */}
+                {isSeries && !item.notInLibrary && seasonEntries.length > 0 && (
+                    <EpisodeRatingSection seasons={seasons} polling={episodeRatingsPending && !ratingsPollDone} seriesTitle={m?.title || item.title} tmdbId={m?.tmdbId} ratings={ratings} historyById={historyById} lastWatchedId={lastWatched?.id ?? null} onPlayEpisode={handlePlayEpisode} onToggleWatched={handleToggleWatched} />
+                )}
+
+                {/* ── Ratings: TMDB / IMDb (with votes), Rotten Tomatoes, Metascore ── */}
+                {ratings && (ratings.tmdb != null || ratings.imdb != null || ratings.rottenTomatoes || ratings.metascore != null) && (
+                    <>
+                        <Divider />
+                        <RatingsSection ratings={ratings} />
+                    </>
                 )}
 
                 {/* ── Reviews ── own review system (reviews · reactions · discussions), data in reviews.json — see Reviews.jsx ── */}

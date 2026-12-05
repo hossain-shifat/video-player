@@ -6,9 +6,9 @@
  */
 
 import { api, getAuthToken } from "../Shared";
+import { getApiBase } from "../../Api/connection";
 
 const STORAGE = "/api/storage";
-const BASE = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
 export const storageApi = {
     providers: () => api.get(`${STORAGE}/providers`),
@@ -32,7 +32,7 @@ export const storageApi = {
     // multipart boundary a FormData body needs; sidestepping that entirely.
     uploadChunk: async (formData, signal) => {
         const token = getAuthToken();
-        const res = await fetch(`${BASE}${STORAGE}/upload-chunk`, {
+        const res = await fetch(`${getApiBase()}${STORAGE}/upload-chunk`, {
             method: "POST",
             headers: token ? { Authorization: `Bearer ${token}` } : {},
             body: formData,

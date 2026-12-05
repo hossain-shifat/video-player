@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect } from "react";
 import { Wifi, WifiOff, Server as ServerIcon, Radio, RefreshCw, Activity, Clock, Tag, FileVideo } from "lucide-react";
 import { Card, Row, Toggle, SectionLabel, GhostButton, Chip, StatGrid, StatTile } from "../Components/shared";
+import { getApiBase } from "../../../Api/connection";
 
 // Never show host, IP or port — only the kind of connection.
 function networkKind(url) {
@@ -51,7 +52,7 @@ function LatencyBars({ samples }) {
 }
 
 export default function ServerSection({ prefs, setPref }) {
-    const serverUrl = import.meta.env.VITE_API_URL || "http://localhost:5000";
+    const serverUrl = getApiBase() || window.location.origin; // auto-discovered backend (Api/connection.js)
     const [ping, setPing] = useState("checking");
     const [ms, setMs] = useState(null);
     const [health, setHealth] = useState(null);

@@ -430,7 +430,8 @@ async function streamVideo(req, res) {
         const contentType = mime.lookup(filePath) || "video/mp4";
         const clientCaps = parseClientCaps(req.query);
         const options = {
-            forceTranscode: req.query.transcode === "1",
+            // Settings → Streaming → "Prefer direct play" off = always convert (live; read per request)
+            forceTranscode: req.query.transcode === "1" || String(process.env.PREFER_DIRECT_PLAY || "true").toLowerCase() === "false",
             quality: req.query.quality,
             subtitleMode: req.query.subtitle,
         };
@@ -456,7 +457,7 @@ async function streamVideo(req, res) {
 
         if (req.query.info === "1") {
             if (decision.decision === DECISION.DIRECT_PLAY) {
-                const BASE = process.env.SERVER_BASE_URL || `http://localhost:${process.env.PORT || 5000}`;
+                const BASE = require("../../utils/system/originPolicy").publicBaseUrl(req);
                 return res.json({
                     mode: "direct",
                     streamUrl: `${BASE}/stream/video/${id}`,

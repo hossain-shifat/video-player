@@ -39,3 +39,14 @@ export function parseFilename(filename) {
 export function getSeasonDetail(tmdbId, seasonNumber) {
     return api.get(`/api/metadata/tv/${tmdbId}/season/${seasonNumber}`);
 }
+
+/**
+ * GET /api/metadata/tmdb?path=…&param=… — read-only TMDB proxy on YOUR server (the TMDB key lives on the server, never in the browser).
+ * `path` is the TMDB path, e.g. "/discover/movie"; `params` are the usual TMDB query parameters (api_key is never needed).
+ * Rejects (503 TMDB_NOT_CONFIGURED) when the server has no TMDB key yet.
+ */
+export function tmdbGet(path, params = {}) {
+    const q = new URLSearchParams({ path });
+    Object.entries(params).forEach(([k, v]) => v != null && v !== "" && q.set(k, String(v)));
+    return api.get(`/api/metadata/tmdb?${q}`);
+}
