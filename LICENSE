@@ -1,0 +1,149 @@
+FLUX NON-COMMERCIAL LICENSE
+Version 1.0
+
+Copyright (c) 2026 FLUX Contributors
+
+FLUX is a self-hosted media server project. The source code is public so that
+anyone can read it, learn from it, run it for themselves, and improve it. It is
+not licensed for commercial use.
+
+By using, copying, modifying, or distributing FLUX (the "Software"), you agree
+to the terms below.
+
+1. DEFINITIONS
+
+   "Software" means the FLUX source code, scripts, documentation, and any
+   other files in this repository, including modified versions.
+
+   "Non-Commercial Purpose" means personal, private, household, educational,
+   research, hobby, or other use that is not primarily intended for commercial
+   advantage or monetary compensation.
+
+   "Commercial Use" means selling, licensing, renting, or sublicensing the
+   Software; offering the Software or access to a running instance of it as a
+   paid, subscription, or ad-supported service; bundling it into a product or
+   service that is sold or monetized; or using it to provide services to
+   customers or in the ordinary course of a for-profit business.
+
+   "Contributor" means any person who submits code, documentation, or other
+   material to the Software.
+
+2. GRANT OF RIGHTS
+
+   Subject to the terms of this license, you are granted a worldwide,
+   royalty-free, non-exclusive, non-transferable license to:
+
+   a. use and run the Software for any Non-Commercial Purpose, including
+      self-hosting it on your own hardware or private network;
+   b. read, study, and modify the source code;
+   c. copy and redistribute the Software, in original or modified form, for
+      Non-Commercial Purposes, provided you comply with Section 4.
+
+3. RESTRICTIONS
+
+   You may not:
+
+   a. use the Software, or any part of it, for Commercial Use;
+   b. sell, sublicense, rent, lease, or otherwise charge for the Software or
+      for access to it;
+   c. grant others rights in the Software that are broader than those granted
+      to you by this license;
+   d. remove or alter copyright, license, or attribution notices;
+   e. use the name "FLUX" or its logo to endorse or promote any other product
+      or project, or in a way that suggests official affiliation with the
+      project.
+
+   Receiving payment merely to cover reasonable hosting or hardware costs for a
+   private instance shared with family or friends is not Commercial Use,
+   provided no profit is made and the instance is not offered to the public.
+
+4. CONDITIONS FOR REDISTRIBUTION
+
+   If you distribute the Software or a modified version:
+
+   a. include a copy of this license and the original copyright notice;
+   b. mark clearly any files you changed, and do not present your version as
+      the original;
+   c. distribute your version under this same license, with no additional
+      restrictions.
+
+   You are not required to publish modifications you make for your own private
+   use.
+
+5. CONTRIBUTIONS
+
+   Unless you state otherwise in writing, any contribution you submit for
+   inclusion in the Software is provided under the terms of this license. You
+   confirm that you have the right to submit it and grant the rights described
+   in Section 2 for your contribution. Contributions are made without any
+   expectation of compensation.
+
+6. COMMERCIAL LICENSING
+
+   Commercial Use requires separate written permission from the copyright
+   holders. No such permission is granted by this license.
+
+7. THIRD-PARTY SOFTWARE AND SERVICES
+
+   The Software depends on third-party open-source libraries, each governed by
+   its own license. This license applies only to FLUX's own code and does not
+   change the terms of any third-party component. FFmpeg, if installed or
+   bundled in a container image, is licensed separately under its own terms.
+
+   The Software can retrieve metadata and artwork from third-party services
+   such as TMDB. Those services, and the content they provide, remain subject
+   to their own terms and to the rights of their respective owners. This
+   product uses the TMDB API but is not endorsed or certified by TMDB.
+
+8. YOUR CONTENT AND RESPONSIBILITY
+
+   The Software does not provide, host, or distribute any media content. You
+   are solely responsible for the content you add to your own instance and for
+   complying with all laws and third-party rights that apply to you,
+   including copyright and privacy laws.
+
+9. NO PATENT OR TRADEMARK GRANT
+
+   Except as expressly stated above, no patent rights and no trademark rights
+   are granted by this license.
+
+10. TERMINATION
+
+    This license ends automatically if you breach any of its terms. Your rights
+    are reinstated if you cure the breach within 30 days of becoming aware of
+    it, unless you have breached the license before. When the license ends you
+    must stop using and distributing the Software.
+
+11. DISCLAIMER OF WARRANTY
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT.
+
+12. LIMITATION OF LIABILITY
+
+    IN NO EVENT SHALL THE AUTHORS, COPYRIGHT HOLDERS, OR CONTRIBUTORS BE LIABLE
+    FOR ANY CLAIM, DAMAGES, DATA LOSS, DOWNTIME, OR OTHER LIABILITY, WHETHER IN
+    AN ACTION OF CONTRACT, TORT, OR OTHERWISE, ARISING FROM, OUT OF, OR IN
+    CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+13. SUPPORT
+
+    FLUX is a community project. There is no guaranteed support, service level,
+    or maintenance schedule.
+
+14. MISUSE BY THIRD PARTIES
+
+    If any person or organization uses, sells, hosts, distributes, or modifies
+    the Software in violation of this license, including any Commercial Use
+    without permission, that person or organization acts entirely at its own
+    risk and is solely responsible and liable for it. The FLUX officials,
+    maintainers, and Contributors are not responsible or liable for such use,
+    for any resulting claims or damages, or for any product or service built
+    on or around the Software by others.
+
+15. GENERAL
+
+    If any provision of this license is held unenforceable, the remaining
+    provisions stay in effect. This license is the entire agreement between you
+    and the copyright holders regarding the Software.
