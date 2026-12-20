@@ -19,6 +19,9 @@
  * Output (default assets): showcase.svg home.svg browse.svg details.svg
  *                               player.svg dashboard.svg mobile.svg
  * Tip: use JPG screenshots to keep the SVG files small.
+ * The README links to .jpg files, so after running this script either change
+ * those links to the generated .svg files or export each SVG to a JPG with the
+ * same name (see CONTRIBUTING.md, section 9.11).
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -64,7 +67,7 @@ const laptop = (x, y, w, name) => {
         `<path d="M${x - w * .045},${by} H${x + w * 1.045} L${x + w * 1.03},${by + 10} Q${x + w * 1.025},${by + 16} ${x + w},${by + 16} H${x} Q${x - w * .025},${by + 16} ${x - w * .03},${by + 10}Z" fill="${silver()}"/>` + rect(x + w * .43, by, w * .14, 5, "#9c9a94", 2.5);
 };
 const tablet = (x, y, w, name) => { const h = (w - 24) * (1180 / 820) + 24; return shadow(x + w / 2, y + h + 14, w * .5, 14) + rect(x, y, w, h, silver(), w * .085) + rect(x + 5, y + 5, w - 10, h - 10, "#08090c", w * .075) + place(name, x + 12, y + 12, w - 24, h - 24, w * .06); };
-const phone = (x, y, w, name) => { const h = (w - 18) * (844 / 390) + 18; return shadow(x + w / 2, y + h + 12, w * .45, 12, .55) + rect(x, y, w, h, silver(), w * .17) + rect(x + 4, y + 4, w - 8, h - 8, "#050607", w * .15) + rect(x + 9, y + 9, w - 18, h - 18, "#0a0b0f", w * .125) + place(name, x + 9, y + 9 + w * .11, w - 18, h - 18 - w * .11) + rect(x + w / 2 - w * .14, y + 9 + w * .04, w * .28, w * .075, "#000", w * .04); };
+const phone = (x, y, w, name) => { const h = (w - 18) * (844 / 390) + 18; return shadow(x + w / 2, y + h + 12, w * .45, 12, .55) + rect(x, y, w, h, silver(), w * .17) + rect(x + 4, y + 4, w - 8, h - 8, "#050607", w * .15) + rect(x + 9, y + 9, w - 18, h - 18, "#0a0b0f", w * .125) + place(name, x + 9, y + 9, w - 18, h - 18) + rect(x + w / 2 - w * .14, y + 9 + w * .04, w * .28, w * .075, "#000", w * .04); };
 const phoneL = (x, y, w, name) => { const h = (w - 18) * (390 / 844) + 18; return shadow(x + w / 2, y + h + 12, w * .45, 12, .55) + rect(x, y, w, h, silver(), h * .17) + rect(x + 4, y + 4, w - 8, h - 8, "#050607", h * .15) + rect(x + 9, y + 9, w - 18, h - 18, "#0a0b0f", h * .125) + place(name, x + 9, y + 9, w - 18, h - 18, h * .1) + rect(x + 9 + h * .03, y + h / 2 - h * .12, h * .075, h * .24, "#000", h * .04); };
 const bg = (glow = "#e0314b", glow2 = "#3b9cff") => rect(0, 0, 1600, 1000, rad([[0, "#1c1e25", 1], [1, "#07080a", 1]], .55, .4, .9)) + rect(0, 0, 1600, 1000, rad([[0, glow, .38], [1, glow, 0]], .1, 1.05, .75)) + rect(0, 0, 1600, 1000, rad([[0, glow2, .2], [1, glow2, 0]], .98, 0, .6)) + `<ellipse cx="800" cy="960" rx="760" ry="70" fill="${rad([[0, glow, .22], [1, glow, 0]])}"/>`;
 const head = (pre, acc, post, sub) => `<circle cx="104" cy="86" r="4" fill="#e0314b"/>` + text(118, 92, "FLUX", 15, "#9aa0ae", 600, 'letter-spacing="5"') + `<text x="100" y="158" font-size="58" font-weight="800" fill="#fff" letter-spacing="-1.5">${esc(pre)}<tspan fill="#e0314b">${esc(acc)}</tspan>${esc(post)}</text>` + text(100, 196, sub, 20, "#9aa0ae");

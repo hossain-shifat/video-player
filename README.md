@@ -5,18 +5,18 @@
 <h1 align="center">FLUX</h1>
 
 <p align="center">
-  A self-hosted media server and streaming platform for your own movies, series, anime and live TV.<br>
-  One Node.js process, FFmpeg for transcoding, SQLite for data. No cloud, no subscription, no tracking.
+  A self-hosted media server and streaming app for your own movies, series, anime and live TV.<br>
+  Built for home servers, NAS boxes and self-hosting platforms. No cloud, no subscription, no tracking.
 </p>
 
 <p align="center">
-  <img alt="Self-hosted" src="https://img.shields.io/badge/self--hosted-de1d3f?style=flat-square">
-  <img alt="Node.js" src="https://img.shields.io/badge/node-%E2%89%A5%2020.19-de1d3f?style=flat-square&logo=node.js&logoColor=white">
-  <img alt="React" src="https://img.shields.io/badge/react-19-de1d3f?style=flat-square&logo=react&logoColor=white">
-  <img alt="Express" src="https://img.shields.io/badge/express-5-de1d3f?style=flat-square">
-  <img alt="Docker" src="https://img.shields.io/badge/docker-ready-de1d3f?style=flat-square&logo=docker&logoColor=white">
-  <img alt="License" src="https://img.shields.io/badge/license-non--commercial-de1d3f?style=flat-square">
-  <a href="https://github.com/hossain-shifat/video-player/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/hossain-shifat/video-player?color=de1d3f&style=flat-square"></a>
+  <img alt="SELF-HOSTED" src="https://img.shields.io/badge/SELF--HOSTED-de1d3f?style=for-the-badge&labelColor=1d2029">
+  <img alt="NODE.JS 20.19+" src="https://img.shields.io/badge/NODE.JS-20.19%2B-de1d3f?style=for-the-badge&logo=node.js&logoColor=white&labelColor=1d2029">
+  <img alt="REACT 19" src="https://img.shields.io/badge/REACT-19-de1d3f?style=for-the-badge&logo=react&logoColor=white&labelColor=1d2029">
+  <img alt="EXPRESS 5" src="https://img.shields.io/badge/EXPRESS-5-de1d3f?style=for-the-badge&labelColor=1d2029">
+  <img alt="DOCKER READY" src="https://img.shields.io/badge/DOCKER-READY-de1d3f?style=for-the-badge&logo=docker&logoColor=white&labelColor=1d2029">
+  <img alt="NON-COMMERCIAL" src="https://img.shields.io/badge/LICENSE-NON--COMMERCIAL-de1d3f?style=for-the-badge&labelColor=1d2029">
+  <a href="https://github.com/hossain-shifat/video-player/stargazers"><img alt="STARS" src="https://img.shields.io/github/stars/hossain-shifat/video-player?style=for-the-badge&color=de1d3f&labelColor=1d2029"></a>
 </p>
 
 <p align="center">
@@ -25,14 +25,12 @@
   <a href="#why-flux-is-different">Why FLUX</a> ·
   <a href="#features">Features</a> ·
   <a href="#how-playback-works">Playback</a> ·
+  <a href="#admin-dashboard">Admin</a> ·
   <a href="#contributing">Contributing</a> ·
   <a href="https://github.com/hossain-shifat/video-player/issues">Issues</a>
 </p>
 
 ---
-
-> [!IMPORTANT]
-> **FLUX is open source and free for non-commercial use only.** You may not sell it, host it as a paid service, or bundle it into a commercial product. If anyone does, they do so entirely at their own risk. **The FLUX officials, maintainers and contributors are not responsible for it.** See [Legal](#legal).
 
 ## Get started
 
@@ -47,7 +45,7 @@ npm start          # production: one process serves the API and the web app
 # npm run dev      # development: live reload for API and web
 ```
 
-**With Docker or CasaOS:**
+**With Docker.** First open `docker-compose.yml` and replace `/path/to/your/media` with the folder that holds your library (the [setup guide](./SETUP.md#run-with-docker) shows exactly how), then run:
 
 ```bash
 docker compose up -d
@@ -55,7 +53,7 @@ docker compose up -d
 
 Open `http://<your-server>:5000`. On a fresh install you land on the **setup wizard**, where you create the admin account. Then add your media folders from **Dashboard → Libraries**.
 
-[![Open the full setup guide](https://img.shields.io/badge/Full%20setup%20guide-de1d3f?style=for-the-badge)](#build-it)
+[![Open the full setup guide](https://img.shields.io/badge/FULL%20SETUP%20GUIDE-de1d3f?style=for-the-badge)](./SETUP.md)
 
 ## Preview
 
@@ -108,139 +106,71 @@ Open `http://<your-server>:5000`. On a fresh install you land on the **setup wiz
 
 Most media servers want a cloud account, a heavy install, or a monthly fee. FLUX is built so none of that is needed.
 
-- **One process, one database file.** The Express API and the built React app are served by a single Node.js process. SQLite is created and migrated automatically. No separate database server.
+- **One process, one database file.** The API and the web app are served by a single Node.js process, and the SQLite database is created for you. No separate database server.
 - **Direct play first.** FLUX picks the cheapest path that works: Direct Play, Direct Stream, Audio Transcode, and only then a Full Transcode to HLS. Your CPU stays quiet when it can.
 - **Hardware acceleration, detected for you.** Intel QSV, VAAPI and NVIDIA NVENC are probed at startup, with a CPU fallback.
 - **You decide who gets in.** New accounts can wait for admin approval. Per user you control libraries, adult content, downloads, live TV and maximum quality, with optional access expiry.
 - **Configure from the browser.** A setup wizard on first run, then a Settings page. Secrets are stored encrypted and never sent back to the browser.
-- **Real admin tooling.** Action queue, live activity, usage analytics, system health, storage alerts, job list, logs, uploads and a user manager, all built in.
-- **Safer by default.** Argon2 password hashing, short-lived tokens, separate per-device stream tokens, rate limiting, an origin policy and proxy awareness.
-- **A UI with a theme system.** Ten built-in themes, installable as a PWA, with responsive layouts and touch gestures in the player.
-- **Easy to run.** One launcher command installs, prepares the database, builds the web app and starts everything. Steps are skipped when nothing changed.
+- **Real admin tooling.** Action queue, live activity, usage analytics, system health, storage alerts, jobs, logs, uploads and a user manager are all built in.
+- **A UI with a theme system.** Ten built-in themes, an installable PWA, responsive layouts, and touch gestures in the player.
 
 ## Features
 
-**Library and metadata**
-- Scan one or more media folders and group files into movies, series and anime
-- Posters, cast, crew and ratings from **TMDB**, with optional **OMDb** ratings
+### Browse and discover
+- A home page with a hero carousel, **Continue Watching**, a genre and category bar, and rows for movies, series and anime
+- Smart categories, search, a Discover page, person pages, **watchlist** and **favourites**
+- Recommendations based on what you watch, plus trailers and popular reviews
+- Layouts that adapt from phones to large desktops
+
+### Title pages
+- Poster, tagline, release date, runtime and language, with **TMDB** and **IMDb** ratings (OMDb optional)
+- Quality and audio chips such as resolution, multi audio and language
+- Genres, synopsis, **cast and crew** with photos, and rating breakdowns
+- **Reviews, reactions and threaded discussions** for every title
+- One-tap **Play**, **Resume**, **Watchlist**, **Favourite** and **Trailer**
+
+### Library and metadata
+- Scans one or more media folders and groups files into movies, series and anime
+- Understands common release file names: title, year, season and episode, resolution, source and languages
 - ffprobe media info (codecs, containers, audio and subtitle tracks) cached on disk
-- Smart categories, a category bar, search, a discover page, person pages, watchlist and favourites
-- Trailers from TMDB, with optional YouTube Data API sorting, refreshed on a schedule
-- Reviews, reactions and threaded discussions for every title
+- Metadata, posters, cast, crew and trailers from **TMDB**
+- Per-library health, scan status, disk capacity and runtime totals
 
-**Playback**
-- Playback decision engine with HLS output and a multi-quality ladder from 4K to 360p
-- Segment-based seeking, with transcoding restarted at the requested segment
-- Custom player: swipe for brightness, volume and seek, double tap to skip, hold for 2x, speed, screen lock, night mode, sleep timer and screenshots
-- Subtitles, including automatic downloads from **SubSource**
-- Resume, continue watching and watch history
-- Short share links for streams (`/s/:code`)
+### Player
+- Plays directly in the browser whenever the file allows it, otherwise HLS with segment-based seeking
+- Quality selection from 4K down to 360p, with an automatic mode
+- **Touch gestures:** swipe for brightness, volume and seek, double tap to skip 10 seconds, hold for 2x
+- Speed control, screen lock, aspect ratio, repeat, night mode, sleep timer and screenshots
+- Audio and subtitle track pickers, picture-in-picture and fullscreen
+- Landscape-first on phones, keyboard shortcuts on desktop
+- Resume where you left off, continue watching, and full watch history
+- Short **share links** for streams
 
-**Live TV**
-- IPTV playlist import (M3U) with resolution, country and category parsing
+### Subtitles
+- Embedded and external subtitle tracks
+- Automatic subtitle downloads from **SubSource**, with a queue managed in the dashboard
+
+### Live TV
+- Import **IPTV** playlists (M3U), with resolution, country and category parsing
 - Category pages, channel cards and a dedicated live player
-- Optional EPG controller and channel state tracking
+- Optional programme guide (EPG) support and channel state tracking
 
-**Accounts and security**
-- Email and password sign-in, optional **Google OAuth**
-- Email verification and password recovery by OTP (Resend or SMTP)
-- JWT access and refresh tokens, device and session management
-- Admin approval, roles, per-user permissions and access expiry
-- 30-day recoverable account deletion with an audit trail
+### Accounts and access
+- Email and password sign-in, optional **Google** sign-in
+- Email verification and password recovery by one-time code
+- Device and session management, with new-device sign-in alerts
+- Admin approval, roles and **per-user permissions**: libraries, adult content, downloads, live TV and maximum quality
+- Optional access expiry, and 30-day recoverable account deletion with an audit trail
 
-**Admin dashboard**
-- Overview, Media, Libraries, Subtitles, Uploads, IPTV, Live Streams, Users, Announcements, Jobs, Storage, System Health, Logs and Settings
-- Resumable chunked uploads (Uppy)
+### Notifications
+- In-app notifications and optional **web push** through Firebase Cloud Messaging
+- New device sign-ins, new media, low storage and announcements, each with its own toggle
+- Storage monitor with configurable alert thresholds
 
-**Notifications**
-- In-app notifications and optional **Firebase Cloud Messaging** web push
-- New device sign-in, new media, low storage and announcements
-- Storage monitor with configurable thresholds
-
-## Build it
-
-### Requirements
-
-| Tool | Version | Notes |
-|---|---|---|
-| Node.js | 20.19 or newer | The Docker image uses Node 24 |
-| FFmpeg and ffprobe | Recent stable | On your `PATH` (already in the Docker image) |
-| GPU or Intel iGPU | Optional | For hardware transcoding |
-
-Optional API keys unlock more features: TMDB (strongly recommended), OMDb, SubSource, YouTube, Google OAuth, Firebase, and Resend or SMTP. Check your machine at any time with a read-only report:
-
-```bash
-node flux.js doctor
-```
-
-### Run it
-
-```bash
-git clone https://github.com/hossain-shifat/video-player.git
-cd video-player
-
-npm run dev        # development with live reload (API and web)
-npm start          # production, builds the web app if needed
-```
-
-While `npm run dev` is running, type `rs` + Enter to restart the server, `rw` + Enter to restart the web app, or `r` + Enter for both.
-
-### Docker
-
-Edit `docker-compose.yml` and point the media volume at your library:
-
-```yaml
-services:
-  flux:
-    build: .
-    container_name: flux
-    restart: unless-stopped
-    ports:
-      - "5000:5000"
-    environment:
-      TZ: UTC
-      # SERVER_BASE_URL: https://flux.example.com
-      # TRUST_PROXY: "1"
-    volumes:
-      - ./flux-data:/app/server/data      # database, keys, settings, caches (back this up)
-      - ./flux-temp:/app/temp             # HLS transcode scratch space
-      - /path/to/your/media:/media:ro     # your media folder(s)
-```
-
-```bash
-docker compose up -d
-```
-
-Inside FLUX, add libraries using the container path, for example `/media/Movies`.
-
-### First run
-
-While installation is incomplete FLUX serves a public setup wizard at `/setup`. It creates the first admin account and basic settings. Once setup is complete the wizard API closes (it returns `410 Gone`), and everything else is configured from **Dashboard → Settings**.
-
-### Configuration
-
-Settings can come from environment variables in `server/.env` or from the dashboard. Values saved in the dashboard are stored encrypted. Startup-critical values such as `PORT` are environment-first.
-
-| Variable | Purpose |
-|---|---|
-| `PORT` | HTTP port (default `5000`) |
-| `SERVER_BASE_URL` | Public URL, used in emails, OAuth and share links |
-| `ALLOWED_ORIGINS` | Extra CORS origins (LAN, Docker and the server's own addresses are allowed automatically) |
-| `TRUST_PROXY` | Reverse proxy trust: hop count, `loopback`, CIDR list or `false` |
-| `TMDB_API_KEY` / `TMDB_READ_ACCESS_TOKEN` | Metadata, posters, cast and trailers |
-| `OMDB_API_KEY` | Extra ratings |
-| `SUBSOURCE_API` | Automatic subtitle downloads |
-| `YOUTUBE_API_KEY` | Trailer view-count sorting |
-| `EMAIL_PROVIDER`, `SMTP_*`, `RESEND_*` | Verification and recovery emails |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL` | Google sign-in |
-| `FIREBASE_SERVICE_ACCOUNT_JSON` / `_PATH` | Web push notifications |
-| `HLS_TEMP_DIR`, `MAX_TEMP_MB`, `HLS_SEGMENT_DURATION` | Transcode scratch space and segmenting |
-| `MAX_SESSIONS`, `SESSION_TIMEOUT_MS` | Concurrent stream limits |
-| `HWACCEL`, `TRANSCODE_PREFERENCE`, `ENABLE_MULTI_QUALITY`, `PREFER_DIRECT_PLAY` | Transcoding behaviour |
-| `VIDEO_EXTENSIONS` | File types counted as video by the library |
-| `STORAGE_ALERT_PERCENT`, `STORAGE_ALERT_MIN_FREE_GB` | Low-storage alerts |
-
-The full, validated list is in [`server/config/configRegistry.js`](./server/config/configRegistry.js). Each setting declares whether it is secret, whether it applies live or needs a restart, and who may edit it.
+### Look and feel
+- **Ten built-in themes**, with font, density and card style options
+- Installable **PWA** with push support
+- Resumable chunked **uploads** from the dashboard
 
 ## How playback works
 
@@ -263,6 +193,24 @@ For every stream request FLUX inspects the file (container, video codec, audio c
 
 Seeking is segment based. If the player asks for a segment far ahead of the running transcode, FLUX restarts the job there, and a background sweeper removes segments behind the playhead.
 
+## Admin dashboard
+
+A full control room for your server, available to admin accounts.
+
+| Page | What you can do |
+|---|---|
+| **Overview** | Health score, action queue, who is watching right now, watch-time trends, traffic clock, busiest weekdays, resolution mix and engagement insights |
+| **Media** | Browse the whole library with type, quality, codec and size, toggle access per title, export to CSV |
+| **Libraries** | Add, remove and rescan folders, see disk capacity, runtime totals and per-library health |
+| **Subtitles** | Watch the subtitle queue and manage providers |
+| **Uploads** | Upload files with resumable chunked transfers |
+| **IPTV and Live Streams** | Import playlists and manage live channels |
+| **Users** | Approve or reject sign-ups, set roles and permissions, set access expiry, invite users |
+| **Announcements** | Send a notification to your users |
+| **Jobs, Storage and Logs** | Follow background tasks, disk usage and the server log |
+| **System Health** | CPU, memory, GPU, drives and transcoding capability |
+| **Settings** | General, Server, Streaming, Storage, Email, Metadata, Authentication, Notifications, Security and Advanced options |
+
 ## Users and permissions
 
 - **Roles:** `user` and `admin`
@@ -270,33 +218,7 @@ Seeking is segment based. If the player asks for a segment far ahead of the runn
 - **Per-user permissions:** allowed libraries, adult content, downloads, live TV and maximum quality (default `1080p`)
 - **Optional expiry:** grant access until a given date
 
-Admins manage all of this from **Dashboard → Users**.
-
-## Architecture
-
-```
-┌───────────────────────────────┐        ┌────────────────────────────────────────┐
-│  Browser / PWA                │        │  FLUX server (single Node.js process)  │
-│  React 19 · hls.js · Query    │◄──────►│  Express 5                             │
-└───────────────────────────────┘  HTTP  │   ├─ /auth /admin /api/*  (REST)       │
-                                         │   ├─ /stream /s/:code     (media)      │
-                                         │   └─ static web app (production)       │
-                                         │                                        │
-                                         │  Services                              │
-                                         │   ├─ Playback decision engine          │
-                                         │   ├─ FFmpeg transcoder + HW accel      │
-                                         │   ├─ Scanner · ffprobe · metadata      │
-                                         │   ├─ Subtitles · IPTV · trailers       │
-                                         │   └─ Notifications · push · storage    │
-                                         │                                        │
-                                         │  Storage                               │
-                                         │   ├─ SQLite (Prisma + libSQL)          │
-                                         │   ├─ server/data (JSON stores, caches) │
-                                         │   └─ HLS temp directory                │
-                                         └────────────────────────────────────────┘
-```
-
-A small supervisor (`server/supervisor.js`) restarts the server if it crashes, and a startup preflight makes sure the database and Prisma client exist before the API starts.
+## Under the hood
 
 | Layer | Technology |
 |---|---|
@@ -309,69 +231,14 @@ A small supervisor (`server/supervisor.js`) restarts the server if it crashes, a
 | Email and push | Resend or Nodemailer, Firebase Admin (FCM) |
 | Uploads | Uppy |
 
-## Project layout
-
-```
-flux.js                 launcher: dev, start, build, setup, doctor
-Dockerfile              multi-stage image (web build + runtime with FFmpeg)
-docker-compose.yml
-assets/                 README banner, screenshots and the screenshot framing tool
-server/
-  server.js             entry point
-  supervisor.js         restarts the server on crash
-  auth/                 middleware, routes, services (JWT, OAuth, OTP, permissions)
-  config/               config registry, manager, provisioning, install state
-  controllers/ routes/  live, media, streaming, trailers, user, admin, system
-  services/             notifications, push, subtitles
-  metadata/             TMDB client, filename parser, metadata store
-  utils/                scanner, ffprobe, transcoder, hwAccel, IPTV, stores
-  prisma/               schema and migrations
-web/
-  src/api/              API client modules
-  src/auth/             auth context and route gates
-  src/Components/       reusable UI (media cards, live, layout, category)
-  src/dashboard/        admin dashboard pages and hooks
-  src/pages/            home, player, live, settings, discover, reviews, ...
-  src/Setup/            first-run setup wizard
-```
-
-## Commands
-
-| Command | Description |
-|---|---|
-| `npm run dev` | Development: API and web together with live reload |
-| `npm run dev:server` / `npm run dev:web` | Run only the API or only the web app |
-| `npm start` | Production: build if needed, serve API and web from one process |
-| `npm run build` | Build the web app only |
-| `npm run setup` | Install dependencies and prepare the database, then stop |
-| `npm run doctor` | Check Node, npm, FFmpeg, folders and ports without changing anything |
-
-Launcher state is kept in `.flux/` and is safe to delete.
-
-## API overview
-
-All routes are served by the same process. Most need a valid JWT, an approved account and the relevant permission.
-
-| Area | Mount point |
-|---|---|
-| Authentication | `/auth` |
-| Admin | `/admin`, `/api/admin-dashboard` |
-| Library, media, metadata | `/api/library`, `/api/media`, `/api/metadata`, `/api/mediainfo` |
-| Categories, recommendations | `/api/categories`, `/api/recommendations` |
-| History, watch time, user, permissions | `/api/history`, `/api/watchtime`, `/api/user`, `/api/permissions` |
-| Reviews and discussions | `/api/reviews` |
-| Trailers, live TV | `/api/trailers`, `/api/live` |
-| Notifications, sessions | `/api/notifications`, `/api/sessions` |
-| Streaming | `/stream`, `/stream/start/:id`, `/stream/share`, `/s/:code` |
-| Setup and configuration | `/api/setup`, `/api/config` |
-| Health | `/health`, `/api/info` |
+Configuration, environment variables, architecture and the API overview are in the **[setup guide](./SETUP.md)**.
 
 ## Status
 
 - The screenshots above were taken from the running app: setup, library scan, browse, details, direct-play player and the admin dashboard.
 - Hardware acceleration and the Docker image were **not** exercised while preparing this documentation. Please report anything odd on your hardware.
 - There is no automated CI yet and test coverage is small. Run `npm run lint --prefix web` and `npm run build` before sending changes.
-- The image files in `assets/screens` use demo data and sample artwork.
+- The images in `assets/` use demo data and sample artwork.
 
 ## Contributing
 
@@ -387,7 +254,6 @@ Read **[CONTRIBUTING.md](./CONTRIBUTING.md)** for setup, project structure, codi
 
 - **FLUX is open source and free for non-commercial use only.** Commercial use needs separate written permission from the copyright holders.
 - **Use only media you are allowed to use.** FLUX does not provide, host or distribute any media. You are responsible for the content on your own server and for following the laws that apply to you.
-- **Misuse is not our responsibility.** If anyone uses, sells, hosts, redistributes or modifies FLUX in a way that breaks its license, including any commercial use, they do so entirely at their own risk. The FLUX officials, maintainers and contributors are not responsible or liable for it.
 - FLUX is provided **"as is"**, without warranty of any kind.
 
 | You may | You may not |
@@ -397,18 +263,22 @@ Read **[CONTRIBUTING.md](./CONTRIBUTING.md)** for setup, project structure, codi
 | Study, modify and improve the code | Bundle it into a commercial product or use it in a for-profit business |
 | Share it for non-commercial purposes under the same license | Remove copyright, license or attribution notices |
 
-Third-party components keep their own licenses. The in-app **Licenses** page (`/licenses`) lists them.
+**Third-party components** keep their own licenses. The [LICENSE](./LICENSE) file lists them in Part 2, including FFmpeg, the libraries FLUX depends on, fonts, icons and the online services it can use, and reproduces the license texts.
 
-| Component | License |
-|---|---|
-| React, Express, Vite, Tailwind CSS, DaisyUI | MIT |
-| Prisma, hls.js | Apache-2.0 |
-| SQLite | Public domain |
-| FFmpeg (installed separately or in the Docker image) | LGPL or GPL, depending on the build |
-| TMDB API | TMDB terms. FLUX uses the TMDB API but is not endorsed or certified by TMDB |
+FLUX uses the TMDB API but is not endorsed or certified by TMDB.
 
 ## License
 
 Copyright (c) 2026 FLUX Contributors
 
-FLUX is released under the **FLUX Non-Commercial License**. See the [LICENSE](./LICENSE) file for the full terms.
+FLUX is released under the **FLUX Non-Commercial License** (Part 1 of the [LICENSE](./LICENSE) file). Third-party components are covered by their own licenses (Part 2 and the appendices).
+
+---
+
+> [!IMPORTANT]
+> **FLUX is open source and free for non-commercial use only.** You may not sell it, host it as a paid service, or bundle it into a commercial product. If anyone does, they do so entirely at their own risk. **The FLUX officials, maintainers and contributors are not responsible for it.** See [Legal](https://github.com/hossain-shifat/video-player?tab=readme-ov-file#legal).
+
+<p align="center">
+  <b>Using FLUX? Please give it a star. It helps more people find the project.</b><br><br>
+  <a href="https://github.com/hossain-shifat/video-player/stargazers"><img alt="STAR FLUX ON GITHUB" src="https://img.shields.io/badge/%E2%98%85%20STAR%20FLUX%20ON%20GITHUB-de1d3f?style=for-the-badge&labelColor=1d2029"></a>
+</p>
